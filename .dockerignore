@@ -1,0 +1,7 @@
+.git
+config.php
+storage/*.sqlite
+storage/*.sqlite-*
+storage/logs/*
+storage/sessions
+tests
