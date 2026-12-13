@@ -1,0 +1,125 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Library;
+
+/**
+ * Creates and upgrades the tables. Runs on every request but only does work
+ * when the stored schema version is behind.
+ */
+final class Schema
+{
+    public const VERSION = 1;
+
+    public static function migrate(Db $db): void
+    {
+        $current = 0;
+        try {
+            $current = (int) $db->value("SELECT value FROM settings WHERE name = 'schema_version'");
+        } catch (\PDOException) {
+            $current = 0;
+        }
+        if ($current >= self::VERSION) {
+            return;
+        }
+
+        $mysql = $db->driver() === 'mysql';
+        $pk = $mysql ? 'INT UNSIGNED AUTO_INCREMENT PRIMARY KEY' : 'INTEGER PRIMARY KEY AUTOINCREMENT';
+        $fk = $mysql ? 'INT UNSIGNED' : 'INTEGER';
+        $text = $mysql ? 'VARCHAR(255)' : 'TEXT';
+        $date = $mysql ? 'DATE' : 'TEXT';
+        $datetime = $mysql ? 'DATETIME' : 'TEXT';
+        $engine = $mysql ? ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci' : '';
+        $nocase = $mysql ? '' : ' COLLATE NOCASE';
+
+        $statements = [
+            "CREATE TABLE IF NOT EXISTS settings (
+                name VARCHAR(64) PRIMARY KEY,
+                value TEXT
+            )$engine",
+
+            "CREATE TABLE IF NOT EXISTS staff (
+                id $pk,
+                name $text NOT NULL,
+                phone VARCHAR(20) NOT NULL UNIQUE,
+                role VARCHAR(20) NOT NULL DEFAULT 'librarian',
+                note $text,
+                pin_hash $text NOT NULL,
+                active INTEGER NOT NULL DEFAULT 1,
+                failed_logins INTEGER NOT NULL DEFAULT 0,
+                locked_until $datetime NULL,
+                created_at $datetime NOT NULL
+            )$engine",
+
+            "CREATE TABLE IF NOT EXISTS members (
+                id $pk,
+                card_no VARCHAR(20) NOT NULL UNIQUE,
+                name $text$nocase NOT NULL,
+                phone VARCHAR(20) NOT NULL,
+                valid_till $date NOT NULL,
+                blocked INTEGER NOT NULL DEFAULT 0,
+                note $text,
+                created_at $datetime NOT NULL
+            )$engine",
+
+            "CREATE TABLE IF NOT EXISTS books (
+                id $pk,
+                title $text$nocase NOT NULL,
+                author $text$nocase NOT NULL DEFAULT '',
+                shelf VARCHAR(64) NOT NULL DEFAULT '',
+                barcode VARCHAR(64) NULL UNIQUE,
+                isbn VARCHAR(20) NULL,
+                note $text,
+                created_at $datetime NOT NULL
+            )$engine",
+
+            "CREATE TABLE IF NOT EXISTS loans (
+                id $pk,
+                book_id $fk NOT NULL,
+                member_id $fk NOT NULL,
+                lent_at $datetime NOT NULL,
+                due_on $date NOT NULL,
+                returned_at $datetime NULL,
+                extended INTEGER NOT NULL DEFAULT 0,
+                lent_by $fk NULL,
+                returned_by $fk NULL,
+                FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE CASCADE,
+                FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE CASCADE
+            )$engine",
+
+            "CREATE TABLE IF NOT EXISTS sms_outbox (
+                id $pk,
+                phone VARCHAR(20) NOT NULL,
+                body TEXT NOT NULL,
+                kind VARCHAR(20) NOT NULL DEFAULT 'info',
+                loan_id $fk NULL,
+                status VARCHAR(20) NOT NULL DEFAULT 'queued',
+                created_at $datetime NOT NULL,
+                sent_at $datetime NULL
+            )$engine",
+
+            'CREATE INDEX ' . ($mysql ? '' : 'IF NOT EXISTS ') . 'loans_open ON loans (returned_at, due_on)',
+            'CREATE INDEX ' . ($mysql ? '' : 'IF NOT EXISTS ') . 'loans_book ON loans (book_id)',
+            'CREATE INDEX ' . ($mysql ? '' : 'IF NOT EXISTS ') . 'loans_member ON loans (member_id)',
+        ];
+
+        foreach ($statements as $sql) {
+            try {
+                $db->pdo()->exec($sql);
+            } catch (\PDOException $e) {
+                // MySQL has no "CREATE INDEX IF NOT EXISTS": ignore "duplicate key name".
+                if (!($mysql && str_contains($e->getMessage(), 'Duplicate key name'))) {
+                    throw $e;
+                }
+            }
+        }
+
+        $exists = $db->value("SELECT COUNT(*) FROM settings WHERE name = 'schema_version'");
+        if ((int) $exists > 0) {
+            $db->run("UPDATE settings SET value = ? WHERE name = 'schema_version'", [(string) self::VERSION]);
+        } else {
+            $db->run("INSERT INTO settings (name, value) VALUES ('schema_version', ?)", [(string) self::VERSION]);
+        }
+    }
+}

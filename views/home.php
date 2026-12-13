@@ -1,0 +1,87 @@
+<?php
+/** @var array $stats @var array $late */
+?>
+<div class="head head-home">
+  <div class="head-row">
+    <div class="head-text">
+      <p class="eyebrow"><span class="only-phone"><?= e($settings->get('library_name')) ?></span><span class="only-wide"><?= e(long_date(today())) ?></span></p>
+      <h1><span class="only-phone"><?= e(greeting()) ?></span><span class="only-wide">What would you like to do?</span></h1>
+    </div>
+    <a class="icon-btn" href="<?= e(url('/late')) ?>" aria-label="Late returns<?= $stats['late'] ? ': ' . (int) $stats['late'] : '' ?>">
+      <?= icon('bell', 22) ?><?php if ($stats['late'] > 0): ?><span class="dot" aria-hidden="true"></span><?php endif; ?>
+    </a>
+  </div>
+</div>
+
+<form class="searchbar" action="<?= e(url('/search')) ?>" method="get" role="search">
+  <label class="search">
+    <?= icon('search', 20) ?>
+    <span class="sr">Search books or members</span>
+    <input type="search" name="q" placeholder="Search books or members" autocomplete="off" enterkeyhint="search">
+    <button type="button" class="scan-btn" data-scan aria-label="Scan a barcode" hidden><?= icon('scan', 20) ?></button>
+  </label>
+  <button type="submit" class="btn btn-dark only-wide">Search</button>
+</form>
+
+<div class="quick">
+  <a class="tile is-primary" href="<?= e(url('/lend')) ?>">
+    <span class="tile-ic"><?= icon('arrow-right', 22) ?></span>
+    <span class="tile-name">Lend <br class="only-phone">a book</span>
+    <span class="tile-note">Pick a member, scan or search the book, done.</span>
+  </a>
+  <a class="tile" href="<?= e(url('/books', ['filter' => 'out'])) ?>">
+    <span class="tile-ic"><?= icon('arrow-left', 22) ?></span>
+    <span class="tile-name">Take <br class="only-phone">back</span>
+    <span class="tile-note">Find the book and press Returned.</span>
+  </a>
+  <a class="tile" href="<?= e(url('/books/new')) ?>">
+    <span class="tile-ic"><?= icon('plus', 22) ?></span>
+    <span class="tile-name">Add <br class="only-phone">book</span>
+    <span class="tile-note">Type the title and author. Nothing else is required.</span>
+  </a>
+</div>
+
+<div class="stats">
+  <a href="<?= e(url('/books', ['filter' => 'shelf'])) ?>"><strong><?= (int) $stats['shelf'] ?></strong><span>On shelf</span></a>
+  <a href="<?= e(url('/books', ['filter' => 'lent'])) ?>"><strong><?= (int) $stats['lent'] ?></strong><span>Lent out</span></a>
+  <a href="<?= e(url('/books', ['filter' => 'late'])) ?>"><strong class="<?= $stats['late'] ? 'is-late' : '' ?>"><?= (int) $stats['late'] ?></strong><span>Late</span></a>
+  <a href="<?= e(url('/members')) ?>" class="only-wide"><strong><?= (int) $stats['members'] ?></strong><span>Members</span></a>
+</div>
+
+<section class="section">
+  <div class="section-head">
+    <h2>Late returns</h2>
+    <?php if ($late): ?><a href="<?= e(url('/late')) ?>">See all</a><?php endif; ?>
+  </div>
+  <?php if (!$late): ?>
+    <div class="empty"><?= icon('check', 28) ?><p>No late books. Every book is on time.</p></div>
+  <?php else: ?>
+  <ul class="list">
+    <?php foreach ($late as $l): $days = days_between((string) $l['due_on'], today()); ?>
+    <li>
+      <a class="row" href="<?= e(url('/books/' . $l['book_id'])) ?>" data-sheet>
+        <span class="avatar tone-<?= e(avatar_tone((string) $l['member_name'])) ?>" aria-hidden="true"><?= e(initials((string) $l['member_name'])) ?></span>
+        <span class="row-main">
+          <span class="row-title"><?= e($l['title']) ?></span>
+          <span class="row-sub"><?= e($l['member_name']) ?></span>
+        </span>
+        <span class="late-days"><?= e(plural($days, 'day')) ?></span>
+        <span class="chev"><?= icon('chevron-right', 16) ?></span>
+      </a>
+    </li>
+    <?php endforeach; ?>
+  </ul>
+  <?php endif; ?>
+</section>
+
+<?php if ($stats['books'] === 0): ?>
+<section class="card welcome">
+  <h2>Getting started</h2>
+  <ol>
+    <li><a href="<?= e(url('/books/new')) ?>">Add your books</a>. Only the title is needed.</li>
+    <li><a href="<?= e(url('/members/new')) ?>">Add a member</a>. The app makes their library card.</li>
+    <li><a href="<?= e(url('/lend')) ?>">Lend a book</a> in three taps.</li>
+  </ol>
+  <p class="muted">On a phone, use your browser's "Add to Home screen" to open this like an app.</p>
+</section>
+<?php endif; ?>

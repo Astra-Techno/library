@@ -1,0 +1,96 @@
+<?php
+/** @var array $staff */
+$isAdmin = $me && $me['role'] === 'admin';
+?>
+<?= partial('partials/head', ['h1' => 'Settings']) ?>
+
+<div class="grid-2">
+<div>
+  <?php if ($isAdmin): ?>
+  <section class="section">
+    <h2 class="h3">Who can do what</h2>
+    <div class="card roles">
+      <div><strong>Admin</strong><span class="muted">Everything, plus staff, rules and removing books or members</span></div>
+      <div><strong>Librarian</strong><span class="muted">Lend, take back, add books and members</span></div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="section-head"><h2 class="h3">Staff</h2></div>
+    <ul class="list">
+      <?php foreach ($staff as $s): ?>
+      <li>
+        <a class="row<?= (int) $s['active'] ? '' : ' is-off' ?>" href="<?= e(url('/settings/staff/' . $s['id'] . '/edit')) ?>">
+          <span class="avatar tone-<?= e(avatar_tone((string) $s['name'])) ?>" aria-hidden="true"><?= e(initials((string) $s['name'])) ?></span>
+          <span class="row-main">
+            <span class="row-title"><?= e($s['name']) ?><?= (int) $s['id'] === (int) $me['id'] ? ' (you)' : '' ?></span>
+            <span class="row-sub"><?= e(ucfirst((string) $s['role'])) ?><?= $s['note'] ? ' · ' . e($s['note']) : '' ?><?= (int) $s['active'] ? '' : ' · can\'t sign in' ?></span>
+          </span>
+          <span class="chev"><?= icon('chevron-right', 16) ?></span>
+        </a>
+      </li>
+      <?php endforeach; ?>
+    </ul>
+    <a class="btn btn-secondary btn-block" href="<?= e(url('/settings/staff/new')) ?>"><?= icon('plus', 18) ?>Add a librarian</a>
+  </section>
+  <?php endif; ?>
+
+  <section class="section">
+    <h2 class="h3">Signing in</h2>
+    <div class="card">
+      <p>Each staff member signs in with their own phone number and a 4 to 6 digit PIN. Five wrong PINs lock that account for 10 minutes.</p>
+      <p class="muted">Sign-in codes by SMS can be added once an SMS service is connected.</p>
+    </div>
+  </section>
+
+  <section class="section">
+    <h2 class="h3">Change my PIN</h2>
+    <form class="form card" method="post" action="<?= e(url('/settings/pin')) ?>">
+      <?= csrf_field() ?>
+      <div class="field"><label for="current_pin">Current PIN</label><input id="current_pin" name="current_pin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="6" required></div>
+      <div class="field-row">
+        <div class="field"><label for="new_pin">New PIN</label><input id="new_pin" name="new_pin" type="password" inputmode="numeric" autocomplete="new-password" minlength="4" maxlength="6" pattern="\d{4,6}" required></div>
+        <div class="field"><label for="new_pin_confirm">New PIN again</label><input id="new_pin_confirm" name="new_pin_confirm" type="password" inputmode="numeric" autocomplete="new-password" minlength="4" maxlength="6" pattern="\d{4,6}" required></div>
+      </div>
+      <button class="btn btn-secondary btn-block" type="submit">Change PIN</button>
+    </form>
+  </section>
+</div>
+
+<div>
+  <?php if ($isAdmin): ?>
+  <section class="section">
+    <h2 class="h3">Library rules</h2>
+    <form class="form card rules" method="post" action="<?= e(url('/settings/rules')) ?>">
+      <?= csrf_field() ?>
+      <div class="field"><label for="library_name">Library name</label><input id="library_name" name="library_name" value="<?= e($settings->get('library_name')) ?>" maxlength="80" required></div>
+      <div class="rule"><label for="books_per_member">Books per member</label><input id="books_per_member" name="books_per_member" type="number" min="1" max="50" inputmode="numeric" value="<?= e($settings->get('books_per_member')) ?>"></div>
+      <div class="rule"><label for="loan_days">Loan length <span class="muted">(days)</span></label><input id="loan_days" name="loan_days" type="number" min="1" max="365" inputmode="numeric" value="<?= e($settings->get('loan_days')) ?>"></div>
+      <div class="rule"><label for="reminder_days_before">SMS reminder <span class="muted">(days before)</span></label><input id="reminder_days_before" name="reminder_days_before" type="number" min="0" max="30" inputmode="numeric" value="<?= e($settings->get('reminder_days_before')) ?>"></div>
+      <div class="rule"><label for="block_after_late">Block after late books</label><input id="block_after_late" name="block_after_late" type="number" min="1" max="50" inputmode="numeric" value="<?= e($settings->get('block_after_late')) ?>"></div>
+      <div class="rule"><label for="card_valid_months">Card valid for <span class="muted">(months)</span></label><input id="card_valid_months" name="card_valid_months" type="number" min="1" max="120" inputmode="numeric" value="<?= e($settings->get('card_valid_months')) ?>"></div>
+      <label class="check"><input type="checkbox" name="sms_on_lend" value="1" <?= $settings->get('sms_on_lend') === '1' ? 'checked' : '' ?>><span>Send an SMS with the due date when a book is lent</span></label>
+      <button class="btn btn-primary btn-block" type="submit">Save rules</button>
+    </form>
+  </section>
+  <?php else: ?>
+  <section class="section">
+    <h2 class="h3">Library rules</h2>
+    <dl class="facts card">
+      <div><dt>Books per member</dt><dd><?= e($settings->get('books_per_member')) ?></dd></div>
+      <div><dt>Loan length</dt><dd><?= e(plural($settings->int('loan_days'), 'day')) ?></dd></div>
+      <div><dt>Block after late books</dt><dd><?= e($settings->get('block_after_late')) ?></dd></div>
+    </dl>
+    <p class="muted">Only an admin can change these.</p>
+  </section>
+  <?php endif; ?>
+
+  <section class="section">
+    <a class="btn btn-ghost btn-block" href="<?= e(url('/how-it-works')) ?>">How the library app works</a>
+    <form method="post" action="<?= e(url('/logout')) ?>">
+      <?= csrf_field() ?>
+      <button class="btn btn-ghost btn-block" type="submit"><?= icon('logout', 20) ?>Sign out<?= $me ? ' (' . e($me['name']) . ')' : '' ?></button>
+    </form>
+  </section>
+</div>
+</div>
