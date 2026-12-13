@@ -8,8 +8,10 @@ Built in plain PHP with no framework, so it runs on any shared hosting plan.
 
 - **Home:** today's numbers (on the shelf, lent out, late, members), late returns, quick buttons to lend, take back or add a book.
 - **Lend a book in three steps:** pick the member, pick the book (type or scan the barcode), choose 1 week, 2 weeks or a date. Undo for 10 seconds if you picked wrong.
+- **Book pictures:** take a photo of the cover with the phone camera, or pick a file, when adding or editing a book. The phone shrinks it before upload. No photo? Tick the box and it finds the cover online from the ISBN or an ISBN barcode (Open Library). Pictures show in the book list, the details and the lend screen.
 - **Books:** search, filter (on the shelf, lent out, late), open details in a bottom sheet, swipe a lent book left to mark it returned, give one more week, send a reminder.
 - **Members:** card numbers made for you, card expiry and renewal, block and unblock, profile with current books and history.
+- **Online sign-up:** people join at `/join` with their name and phone number and get a card number straight away, with no approval step. Staff see them under "Joined online", and any staff member can deactivate or reactivate an account; a deactivated member can't borrow. The admin can close the page in Settings, where the link to share is. The page limits sign-ups to 3 an hour from one address and 30 an hour in all, refuses a phone number that is already registered, and sends no SMS.
 - **Rules:** books per member, loan length, reminder timing, auto-block after late returns, card validity. Set by an admin.
 - **Staff:** admins and librarians, each signs in with their phone number and a 4 to 6 digit PIN.
 - **SMS:** a message when a book is lent, a reminder before the due date and a late notice. Messages are logged until you plug in an SMS provider.
@@ -44,7 +46,7 @@ php bin/seed.php
 
 1. Upload the folder, for example to `/home/you/library`.
 2. Point the domain's document root at `library/public`. If your host can't change the document root, upload as is: the `.htaccess` in the top folder sends requests into `public/` and blocks the rest.
-3. Make `storage/` writable by PHP (`chmod 775 storage storage/logs`).
+3. Make `storage/` writable by PHP (`chmod 775 storage storage/logs`). Book pictures go in `storage/covers` (or `covers_path` in `config.php`). Allow uploads of at least 10 MB (`upload_max_filesize` and `post_max_size`) for phones without picture shrinking.
 4. Open the site and finish the setup screen.
 5. Use HTTPS, so phones can install the app and the camera scanner works.
 
@@ -87,7 +89,7 @@ tests/       php tests/run.php
 The `Dockerfile` runs the app with PHP's built-in web server on the port in `$PORT`.
 
 1. Create a service from this repo. Railway finds the Dockerfile by itself.
-2. Add a volume mounted at `/data`, and set the variable `LIBRARY_DB_PATH=/data/library.sqlite`. The database and sign-in sessions then survive restarts and redeploys.
+2. Add a volume mounted at `/data`, and set the variable `LIBRARY_DB_PATH=/data/library.sqlite`. The database, sign-in sessions and book pictures (in `/data/covers`) then survive restarts and redeploys.
 3. Generate a public domain and open it to finish the setup screen.
 
 Set `LIBRARY_DEBUG=1` to show PHP errors while testing.

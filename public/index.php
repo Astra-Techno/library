@@ -39,7 +39,11 @@ session_set_cookie_params([
 ]);
 ini_set('session.gc_maxlifetime', (string) (60 * 60 * 24 * 30));
 ini_set('session.use_strict_mode', '1');
-session_start();
+// Cover pictures only need to know who is signed in. Reading the session without
+// holding it lets a list of covers load side by side instead of one at a time.
+$readOnly = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET'
+    && preg_match('#/books/\d+/cover$#', (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH));
+session_start($readOnly ? ['read_and_close' => true] : []);
 
 header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: DENY');

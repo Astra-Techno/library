@@ -1,4 +1,4 @@
-<?= partial('partials/head', ['h1' => 'How the library app works', 'eyebrow' => 'Four everyday situations', 'backLink' => [url('/settings'), 'Settings']]) ?>
+<?= partial('partials/head', ['h1' => 'How the library app works', 'eyebrow' => 'Everyday situations', 'backLink' => [url('/settings'), 'Settings']]) ?>
 
 <div class="flows">
   <section class="card flow">
@@ -36,7 +36,17 @@
     <ol>
       <li>Tap <strong>Add book</strong>.</li>
       <li>Scan the barcode, or type the title and author.</li>
+      <li>Tap <strong>Take or choose a photo</strong> and photograph the front cover, so the book is easy to spot. If you skip the photo, the app looks for the cover online from the ISBN or barcode.</li>
       <li>Tap <strong>Save and add another</strong> to go through a whole box quickly.</li>
+    </ol>
+  </section>
+
+  <section class="card flow">
+    <h2 class="h3"><span class="step-no">5</span>Someone joins online</h2>
+    <ol>
+      <li>Share the sign-up link from <strong>Settings</strong>, for example on WhatsApp or on a poster at the desk.</li>
+      <li>They type their name and phone number and get their card number straight away.</li>
+      <li>New members show under <strong>Members</strong>, <strong>Joined online</strong>. If an account shouldn't be there, open it and tap <strong>Deactivate account</strong>. It can be reactivated any time.</li>
     </ol>
   </section>
 </div>

@@ -6,6 +6,7 @@
  *  - swipe a lent book left to mark it returned
  *  - barcode scanning with the camera where the browser supports it
  *  - toasts with Undo, confirm prompts, live search, offline app shell
+ *  - book photos are shrunk on the phone before upload (small and quick)
  */
 (() => {
   'use strict';
@@ -100,6 +101,12 @@
       return;
     }
     $$('button[type="submit"], button:not([type])', form).forEach((b) => { b.disabled = true; });
+    for (const input of $$('input[type="file"][data-photo]', form)) {
+      const job = photos.get(input);
+      if (!job) continue;
+      const small = await job.catch(() => null);
+      if (small) data.set(input.name, small.blob, 'cover.jpg');
+    }
     if (inSheet) {
       // Actions in the sheet: post, close the sheet, refresh the page underneath.
       data.set('back', location.pathname + location.search);
@@ -109,7 +116,7 @@
   });
 
   // Posting an action redirects back to the page we are on: don't add a history entry.
-  const isActionUrl = (u) => /\/(return|extend|undo|remind|renew|block|unblock|toggle|pin|rules|delete)$/.test(new URL(u, location.href).pathname) || /\/lend$/.test(new URL(u, location.href).pathname);
+  const isActionUrl = (u) => /\/(return|extend|undo|remind|renew|block|unblock|toggle|pin|rules|delete|activate|deactivate|find|signup)$/.test(new URL(u, location.href).pathname) || /\/lend$/.test(new URL(u, location.href).pathname);
 
   /* ------------------------------------------------------------ JSON actions */
 
@@ -342,6 +349,74 @@
       if (target) startScan(target);
     }
     if (e.target.closest('[data-scan-close]')) stopScan();
+  });
+
+  /* ------------------------------------------------------------ Book photos */
+
+  // A phone photo is several MB. Shrink it to a small JPEG here, show it, and send that instead.
+  const photos = new WeakMap();
+  const PHOTO_SIDE = 640;
+
+  function readAsDataUrl(file) {
+    return new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(file); });
+  }
+  function loadImage(src) {
+    return new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
+  }
+  async function shrinkPhoto(file) {
+    const img = await loadImage(await readAsDataUrl(file));
+    const scale = Math.min(1, PHOTO_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.max(1, Math.round(img.naturalWidth * scale));
+    const h = Math.max(1, Math.round(img.naturalHeight * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = w; canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(img, 0, 0, w, h);
+    const blob = await new Promise((ok) => canvas.toBlob(ok, 'image/jpeg', 0.8));
+    if (!blob) throw new Error('no blob');
+    return { blob, preview: canvas.toDataURL('image/jpeg', 0.7) };
+  }
+
+  document.addEventListener('change', (e) => {
+    const input = e.target;
+    if (!(input instanceof HTMLInputElement) || !input.matches('input[type="file"][data-photo]')) return;
+    const file = input.files && input.files[0];
+    const pick = input.closest('.photo-pick');
+    const box = pick ? $('[data-photo-preview]', pick) : null;
+    if (!file) { photos.delete(input); return; }
+    pick?.classList.add('is-busy');
+    const job = shrinkPhoto(file);
+    photos.set(input, job);
+    job.then(({ preview }) => {
+      if (!box) return;
+      const img = document.createElement('img');
+      img.className = 'cover cover-lg cover-img';
+      img.alt = 'The new photo';
+      img.src = preview;
+      box.replaceChildren(img);
+      const remove = pick.querySelector('input[name="remove_cover"]');
+      if (remove) remove.checked = false;
+    }).catch(() => {
+      // The browser can't read this file (for example some HEIC photos): send it as it is and let the server decide.
+      photos.delete(input);
+    }).finally(() => pick?.classList.remove('is-busy'));
+  });
+
+  /* ------------------------------------------------------------ Copy a link */
+
+  document.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-copy]');
+    if (!btn) return;
+    const field = $(btn.getAttribute('data-copy'));
+    if (!field) return;
+    try {
+      await navigator.clipboard.writeText(field.value);
+      toast('Link copied.');
+    } catch {
+      field.focus(); field.select();
+      toast('Press and hold the link to copy it.');
+    }
   });
 
   /* ------------------------------------------------------------ Per-page setup */

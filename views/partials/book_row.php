@@ -1,7 +1,6 @@
 <?php
 /** @var array $b  a row from Library::books() */
 $st = \Library\Library::bookStatus($b);
-$letters = mb_convert_case(mb_substr(preg_replace('/[^\p{L}\p{N}]/u', '', (string) $b['title']) ?: '?', 0, 2), MB_CASE_TITLE);
 $sub = trim(implode(' · ', array_filter([(string) $b['author'], (string) $b['shelf']])));
 if ($st['key'] !== 'shelf' && !empty($b['member_name'])) {
     $sub = 'With ' . $b['member_name'];
@@ -10,7 +9,7 @@ $out = $st['key'] !== 'shelf';
 ?>
 <li class="swipe<?= $out ? ' can-swipe' : '' ?>" data-book="<?= (int) $b['id'] ?>">
   <a class="row" href="<?= e(url('/books/' . $b['id'])) ?>" data-sheet>
-    <span class="cover tone-<?= e(avatar_tone((string) $b['title'])) ?>" aria-hidden="true"><?= e($letters) ?></span>
+    <?= partial('partials/cover', ['book' => $b]) ?>
     <span class="row-main">
       <span class="row-title"><?= e($b['title']) ?></span>
       <span class="row-sub"><?= e($sub ?: 'No author or shelf yet') ?></span>

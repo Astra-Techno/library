@@ -10,7 +10,7 @@ use Library\RuleError;
 
 final class MemberController extends Controller
 {
-    private const FILTERS = ['all' => 'All', 'books' => 'Has books', 'late' => 'Late', 'blocked' => 'Blocked', 'expiring' => 'Renew soon'];
+    private const FILTERS = ['all' => 'All', 'books' => 'Has books', 'late' => 'Late', 'blocked' => 'Blocked', 'expiring' => 'Renew soon', 'online' => 'Joined online', 'inactive' => 'Deactivated'];
     private const PER_PAGE = 40;
 
     public function index(Request $r): Response
@@ -118,6 +118,22 @@ final class MemberController extends Controller
         $m = $this->lib->member($id) ?? $this->notFound('Member');
         $this->lib->setBlocked($id, false);
         return $this->app->done($r, $m['name'] . ' can borrow books again.', url('/members/' . $id));
+    }
+
+    /** Any staff member can switch a member's account off; the member then can't borrow. */
+    public function deactivate(Request $r, int $id): Response
+    {
+        $m = $this->lib->member($id) ?? $this->notFound('Member');
+        $this->lib->setActive($id, false);
+        $note = (int) $m['open_loans'] > 0 ? ' They still have ' . plural((int) $m['open_loans'], 'book') . ' to bring back.' : '';
+        return $this->app->done($r, $m['name'] . '\'s account is deactivated. They can\'t borrow books.' . $note, url('/members/' . $id));
+    }
+
+    public function activate(Request $r, int $id): Response
+    {
+        $m = $this->lib->member($id) ?? $this->notFound('Member');
+        $this->lib->setActive($id, true);
+        return $this->app->done($r, $m['name'] . '\'s account is active again.', url('/members/' . $id));
     }
 
     public function destroy(Request $r, int $id): Response

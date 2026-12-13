@@ -2,6 +2,7 @@
 /** @var array $m @var array $status @var array $current @var array $history */
 $here = url('/members/' . $m['id']);
 $problem = $lib->cannotBorrow($m);
+$inactive = ($m['status'] ?? 'active') === 'inactive';
 ?>
 <div class="head">
   <a class="back" href="<?= e(url('/members')) ?>" data-back><?= icon('chevron-left', 22) ?><span>Members</span></a>
@@ -11,7 +12,7 @@ $problem = $lib->cannotBorrow($m);
 <div class="profile">
   <span class="avatar avatar-lg tone-<?= e(avatar_tone((string) $m['name'])) ?>" aria-hidden="true"><?= e(initials((string) $m['name'])) ?></span>
   <h1><?= e($m['name']) ?></h1>
-  <p><span class="badge is-<?= e($status['key']) ?>"><?= e($status['label']) ?></span> <span class="muted">Member since <?= e(date('F Y', strtotime((string) $m['created_at']))) ?></span></p>
+  <p><span class="badge is-<?= e($status['key']) ?>"><?= e($status['label']) ?></span> <span class="muted"><?= (int) ($m['joined_online'] ?? 0) === 1 ? 'Joined online' : 'Member since' ?> <?= e((int) ($m['joined_online'] ?? 0) === 1 ? nice_date((string) $m['created_at']) : date('F Y', strtotime((string) $m['created_at']))) ?></span></p>
 </div>
 
 <div class="grid-2">
@@ -35,6 +36,12 @@ $problem = $lib->cannotBorrow($m);
     <?php if (!$problem): ?>
     <a class="btn btn-primary btn-block" href="<?= e(url('/lend', ['member' => $m['id'], 'back' => $here])) ?>"><?= icon('arrow-right', 20) ?>Lend a book</a>
     <?php endif; ?>
+    <?php if ($inactive): ?>
+    <form method="post" action="<?= e(url('/members/' . $m['id'] . '/activate')) ?>">
+      <?= csrf_field() ?>
+      <button class="btn btn-primary btn-block" type="submit"><?= icon('power', 20) ?>Reactivate this account</button>
+    </form>
+    <?php endif; ?>
     <form method="post" action="<?= e(url('/members/' . $m['id'] . '/renew')) ?>">
       <?= csrf_field() ?>
       <button class="btn btn-secondary btn-block" type="submit"><?= icon('calendar', 20) ?>Renew card for <?= e(($mo = max(1, $settings->int('card_valid_months'))) % 12 === 0 ? plural(intdiv($mo, 12), 'year') : plural($mo, 'month')) ?></button>
@@ -48,6 +55,12 @@ $problem = $lib->cannotBorrow($m);
     <form method="post" action="<?= e(url('/members/' . $m['id'] . '/block')) ?>" data-confirm="Block <?= e($m['name']) ?>? They won't be able to borrow books until you unblock them.">
       <?= csrf_field() ?>
       <button class="btn btn-danger-ghost btn-block" type="submit"><?= icon('shield', 20) ?>Block this member</button>
+    </form>
+    <?php endif; ?>
+    <?php if (!$inactive): ?>
+    <form method="post" action="<?= e(url('/members/' . $m['id'] . '/deactivate')) ?>" data-confirm="Deactivate <?= e($m['name']) ?>'s account? They won't be able to borrow books. You can reactivate it any time.">
+      <?= csrf_field() ?>
+      <button class="btn btn-danger-ghost btn-block" type="submit"><?= icon('power', 20) ?>Deactivate account</button>
     </form>
     <?php endif; ?>
   </div>

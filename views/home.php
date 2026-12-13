@@ -48,6 +48,17 @@
   <a href="<?= e(url('/members')) ?>" class="only-wide"><strong><?= (int) $stats['members'] ?></strong><span>Members</span></a>
 </div>
 
+<?php if ($stats['joined_this_week'] > 0): ?>
+<a class="notice" href="<?= e(url('/members', ['filter' => 'online'])) ?>">
+  <span class="notice-ic"><?= icon('user-plus', 22) ?></span>
+  <span class="row-main">
+    <span class="row-title"><?= e(plural($stats['joined_this_week'], 'person', 'people')) ?> joined online this week</span>
+    <span class="row-sub">Have a look. You can deactivate any account that shouldn't be there.</span>
+  </span>
+  <span class="chev"><?= icon('chevron-right', 16) ?></span>
+</a>
+<?php endif; ?>
+
 <section class="section">
   <div class="section-head">
     <h2>Late returns</h2>

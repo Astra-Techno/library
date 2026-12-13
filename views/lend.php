@@ -60,7 +60,7 @@ $ready = $member && !$memberProblem && $book && empty($book['loan_id']);
     <h2 class="step-title" id="s2"><span class="step-no">2</span>Which book?</h2>
     <?php if ($book): ?>
       <div class="picked">
-        <span class="cover tone-<?= e(avatar_tone((string) $book['title'])) ?>" aria-hidden="true"><?= e(mb_convert_case(mb_substr(preg_replace('/[^\p{L}\p{N}]/u', '', (string) $book['title']) ?: '?', 0, 2), MB_CASE_TITLE)) ?></span>
+        <?= partial('partials/cover', ['book' => $book]) ?>
         <span class="row-main">
           <span class="row-title"><?= e($book['title']) ?></span>
           <span class="row-sub"><?= e(trim(($book['author'] ?: 'Unknown author') . ' · ' . $bookStatus['label'])) ?></span>

@@ -5,3 +5,4 @@ storage/*.sqlite-*
 storage/logs/*
 storage/sessions
 tests
+storage/covers

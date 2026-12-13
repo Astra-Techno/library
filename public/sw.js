@@ -1,7 +1,7 @@
 /* Library service worker: lets the app install on phones and open quickly.
    Pages always come from the server (data must be current); styles, scripts and
    icons are cached; with no connection a friendly offline page is shown. */
-const VERSION = 'library-v1';
+const VERSION = 'library-v2';
 const SCOPE = self.registration.scope; // ends with '/'
 const SHELL = ['offline.html', 'assets/app.css', 'assets/app.js', 'icons/icon.svg', 'icons/icon-192.png', 'manifest.webmanifest']
   .map((p) => new URL(p, SCOPE).toString());
