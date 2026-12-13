@@ -81,3 +81,13 @@ bin/         cron jobs and the sample-data script
 storage/     SQLite database and logs (not public)
 tests/       php tests/run.php
 ```
+
+## Run it on Railway (or any Docker host)
+
+The `Dockerfile` runs the app with PHP's built-in web server on the port in `$PORT`.
+
+1. Create a service from this repo. Railway finds the Dockerfile by itself.
+2. Add a volume mounted at `/data`, and set the variable `LIBRARY_DB_PATH=/data/library.sqlite`. The database and sign-in sessions then survive restarts and redeploys.
+3. Generate a public domain and open it to finish the setup screen.
+
+Set `LIBRARY_DEBUG=1` to show PHP errors while testing.
