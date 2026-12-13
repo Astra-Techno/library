@@ -474,3 +474,35 @@ a.row:active { background: #F7F7F5; }
   .tabbar, .fab, .topbar, .toast { display: none !important; }
   body { background: #fff; }
 }
+
+/* Book cover pictures */
+img.cover { display: block; object-fit: cover; background: var(--field); padding: 0; }
+.photo-pick { display: flex; align-items: flex-start; gap: 16px; }
+.photo-preview { flex: 0 0 auto; }
+.photo-preview .cover-lg { box-shadow: 0 1px 3px rgba(17, 24, 39, .12); }
+.photo-side { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1 1 auto; }
+.field .file-btn { align-self: flex-start; font-size: 16px; font-weight: 700; white-space: normal; text-align: left; }
+.file-btn:focus-within { outline: 3px solid rgba(15, 110, 100, .35); outline-offset: 2px; }
+.field .check { font-weight: 500; }
+.label { font-size: 15px; font-weight: 600; }
+.photo-pick.is-busy .photo-preview { opacity: .5; }
+
+/* Members: accounts switched off, people who joined online */
+.badge.is-inactive { background: var(--field); color: #374151; }
+.notice {
+  display: flex; align-items: center; gap: 12px; padding: 12px 16px; min-height: 64px; margin-top: 18px;
+  background: var(--blue-soft); color: var(--text); border-radius: var(--radius-sm); text-decoration: none;
+}
+.notice-ic { width: 40px; height: 40px; flex: 0 0 40px; border-radius: 12px; background: #fff; color: var(--blue); display: flex; align-items: center; justify-content: center; }
+.notice .row-sub { color: #3B4A5E; }
+.copy-row { display: flex; gap: 8px; margin: 12px 0; }
+.copy-input { flex: 1 1 auto; min-width: 0; min-height: 48px; padding: 10px 12px; border-radius: 12px; border: 2px solid var(--line-strong); background: #F6F6F3; font-size: 15px; }
+
+/* Public sign-up page */
+.auth-alt { color: var(--muted); }
+.auth-alt a { font-weight: 700; }
+.hp { position: absolute !important; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+.join-done { display: flex; flex-direction: column; gap: 14px; text-align: center; }
+.join-done h1 { font-size: 26px; font-weight: 800; }
+.join-done .card-preview { text-align: left; }
+.join-ok { align-self: center; width: 56px; height: 56px; border-radius: 50%; background: var(--primary-soft); color: var(--primary); display: flex; align-items: center; justify-content: center; }

@@ -20,6 +20,10 @@ return [
     //     'pass' => 'change-me',
     // ],
 
+    // Book cover pictures. Without this they go in a "covers" folder next to the
+    // SQLite file (or storage/covers with MySQL). Keep it outside public/.
+    // 'covers_path' => __DIR__ . '/storage/covers',
+
     'timezone' => 'Asia/Kolkata',
 
     // SMS for due dates, reminders and library cards.

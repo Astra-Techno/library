@@ -11,6 +11,7 @@ final class Request
      * @param array<string, mixed> $query
      * @param array<string, mixed> $post
      * @param array<string, string> $headers
+     * @param array<string, mixed> $files  uploaded files, as in PHP's $_FILES
      */
     public function __construct(
         public readonly string $method,
@@ -18,6 +19,7 @@ final class Request
         public readonly array $query = [],
         public readonly array $post = [],
         public readonly array $headers = [],
+        public readonly array $files = [],
     ) {
     }
 
@@ -37,7 +39,7 @@ final class Request
                 $headers[strtolower(str_replace('_', '-', substr((string) $k, 5)))] = (string) $v;
             }
         }
-        return new self(strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')), $uri, $_GET, $_POST, $headers);
+        return new self(strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')), $uri, $_GET, $_POST, $headers, $_FILES);
     }
 
     public function input(string $key, mixed $default = null): mixed
@@ -61,6 +63,23 @@ final class Request
     public function wantsFragment(): bool
     {
         return ($this->headers['x-requested-with'] ?? '') === 'library-app';
+    }
+
+    /** @return array<string, mixed>|null One uploaded file, or null when none was chosen. */
+    public function file(string $key): ?array
+    {
+        $f = $this->files[$key] ?? null;
+        if (!is_array($f) || !isset($f['error']) || is_array($f['error']) || (int) $f['error'] === UPLOAD_ERR_NO_FILE) {
+            return null;
+        }
+        return $f;
+    }
+
+    /** The visitor's address, for limits on public forms. Behind a proxy, the first forwarded address. */
+    public function clientIp(): string
+    {
+        $fwd = trim(explode(',', $this->headers['x-forwarded-for'] ?? '')[0]);
+        return $fwd !== '' ? $fwd : (string) ($_SERVER['REMOTE_ADDR'] ?? '');
     }
 
     public function wantsJson(): bool

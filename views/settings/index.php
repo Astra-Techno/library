@@ -36,6 +36,29 @@ $isAdmin = $me && $me['role'] === 'admin';
   <?php endif; ?>
 
   <section class="section">
+    <h2 class="h3">Online sign-up</h2>
+    <div class="card">
+      <?php if ($settings->get('allow_signup') === '1'): ?>
+      <p>People can join the library from this page and get their card number straight away. Share the link, for example on WhatsApp or on a poster at the desk.</p>
+      <div class="copy-row">
+        <input id="join-link" class="copy-input" value="<?= e($joinUrl) ?>" readonly aria-label="Sign-up page link">
+        <button type="button" class="btn btn-secondary" data-copy="#join-link"><?= icon('copy', 18) ?>Copy</button>
+      </div>
+      <p class="muted">Anyone who joins online shows under Members, Joined online. Any staff member can deactivate an account from the member's page.</p>
+      <?php else: ?>
+      <p>Online sign-up is off. New members are added at the desk.</p>
+      <?php endif; ?>
+      <?php if ($isAdmin): ?>
+      <form method="post" action="<?= e(url('/settings/signup')) ?>">
+        <?= csrf_field() ?>
+        <input type="hidden" name="allow_signup" value="<?= $settings->get('allow_signup') === '1' ? '0' : '1' ?>">
+        <button class="btn btn-ghost btn-block" type="submit"><?= $settings->get('allow_signup') === '1' ? 'Turn off online sign-up' : 'Turn on online sign-up' ?></button>
+      </form>
+      <?php endif; ?>
+    </div>
+  </section>
+
+  <section class="section">
     <h2 class="h3">Signing in</h2>
     <div class="card">
       <p>Each staff member signs in with their own phone number and a 4 to 6 digit PIN. Five wrong PINs lock that account for 10 minutes.</p>

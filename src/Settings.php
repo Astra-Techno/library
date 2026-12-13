@@ -15,6 +15,7 @@ final class Settings
         'block_after_late' => '3',
         'card_valid_months' => '12',
         'sms_on_lend' => '1',
+        'allow_signup' => '1',
     ];
 
     /** @var array<string, string>|null */

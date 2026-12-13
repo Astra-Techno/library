@@ -10,7 +10,7 @@ namespace Library;
  */
 final class Schema
 {
-    public const VERSION = 1;
+    public const VERSION = 2;
 
     public static function migrate(Db $db): void
     {
@@ -25,6 +25,24 @@ final class Schema
         }
 
         $mysql = $db->driver() === 'mysql';
+        if ($current < 1) {
+            self::createTables($db, $mysql);
+        }
+        if ($current < 2) {
+            self::addCoversAndSignUp($db, $mysql);
+        }
+
+        $exists = $db->value("SELECT COUNT(*) FROM settings WHERE name = 'schema_version'");
+        if ((int) $exists > 0) {
+            $db->run("UPDATE settings SET value = ? WHERE name = 'schema_version'", [(string) self::VERSION]);
+        } else {
+            $db->run("INSERT INTO settings (name, value) VALUES ('schema_version', ?)", [(string) self::VERSION]);
+        }
+    }
+
+    /** Version 1: the first tables. */
+    private static function createTables(Db $db, bool $mysql): void
+    {
         $pk = $mysql ? 'INT UNSIGNED AUTO_INCREMENT PRIMARY KEY' : 'INTEGER PRIMARY KEY AUTOINCREMENT';
         $fk = $mysql ? 'INT UNSIGNED' : 'INTEGER';
         $text = $mysql ? 'VARCHAR(255)' : 'TEXT';
@@ -104,6 +122,54 @@ final class Schema
             'CREATE INDEX ' . ($mysql ? '' : 'IF NOT EXISTS ') . 'loans_member ON loans (member_id)',
         ];
 
+        self::exec($db, $mysql, $statements);
+    }
+
+    /**
+     * Version 2: book cover pictures, member accounts that staff can switch off,
+     * and online sign-up (with a small log to slow down floods of sign-ups).
+     */
+    private static function addCoversAndSignUp(Db $db, bool $mysql): void
+    {
+        $pk = $mysql ? 'INT UNSIGNED AUTO_INCREMENT PRIMARY KEY' : 'INTEGER PRIMARY KEY AUTOINCREMENT';
+        $datetime = $mysql ? 'DATETIME' : 'TEXT';
+        $engine = $mysql ? ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci' : '';
+        $columns = [
+            ['books', 'cover', 'VARCHAR(100) NULL'],
+            ['members', 'status', "VARCHAR(20) NOT NULL DEFAULT 'active'"],
+            ['members', 'joined_online', 'INTEGER NOT NULL DEFAULT 0'],
+        ];
+        foreach ($columns as [$table, $column, $type]) {
+            if (!self::hasColumn($db, $mysql, $table, $column)) {
+                $db->pdo()->exec("ALTER TABLE $table ADD COLUMN $column $type");
+            }
+        }
+        self::exec($db, $mysql, [
+            "CREATE TABLE IF NOT EXISTS signups (
+                id $pk,
+                client VARCHAR(64) NOT NULL,
+                created_at $datetime NOT NULL
+            )$engine",
+            'CREATE INDEX ' . ($mysql ? '' : 'IF NOT EXISTS ') . 'signups_when ON signups (created_at)',
+        ]);
+    }
+
+    private static function hasColumn(Db $db, bool $mysql, string $table, string $column): bool
+    {
+        if ($mysql) {
+            return $db->one("SHOW COLUMNS FROM $table LIKE ?", [$column]) !== null;
+        }
+        foreach ($db->all("PRAGMA table_info($table)") as $col) {
+            if ($col['name'] === $column) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** @param list<string> $statements */
+    private static function exec(Db $db, bool $mysql, array $statements): void
+    {
         foreach ($statements as $sql) {
             try {
                 $db->pdo()->exec($sql);
@@ -113,13 +179,6 @@ final class Schema
                     throw $e;
                 }
             }
-        }
-
-        $exists = $db->value("SELECT COUNT(*) FROM settings WHERE name = 'schema_version'");
-        if ((int) $exists > 0) {
-            $db->run("UPDATE settings SET value = ? WHERE name = 'schema_version'", [(string) self::VERSION]);
-        } else {
-            $db->run("INSERT INTO settings (name, value) VALUES ('schema_version', ?)", [(string) self::VERSION]);
         }
     }
 }

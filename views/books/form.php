@@ -8,7 +8,7 @@ $action = $editing ? url('/books/' . $book['id']) : url('/books');
     'backLink' => $editing ? [url('/books/' . $book['id']), 'Book'] : [url('/books'), 'Books'],
 ]) ?>
 
-<form class="form card" method="post" action="<?= e($action) ?>" novalidate>
+<form class="form card" method="post" action="<?= e($action) ?>" enctype="multipart/form-data" novalidate>
   <?= csrf_field() ?>
   <?php if (!empty($error)): ?><p class="alert" role="alert"><?= e($error) ?></p><?php endif; ?>
   <?php if (!$editing): ?><p class="muted">Only the title is needed. You can add the rest later.</p><?php endif; ?>
@@ -20,6 +20,26 @@ $action = $editing ? url('/books/' . $book['id']) : url('/books');
   <div class="field">
     <label for="author">Author</label>
     <input id="author" name="author" value="<?= e($book['author'] ?? '') ?>" maxlength="250" autocomplete="off">
+  </div>
+  <div class="field">
+    <span class="label" id="cover-label">Picture</span>
+    <div class="photo-pick">
+      <span class="photo-preview" data-photo-preview>
+        <?= partial('partials/cover', ['book' => ['id' => $book['id'] ?? 0, 'title' => ($book['title'] ?? '') ?: '?', 'cover' => $book['cover'] ?? null], 'size' => 'lg']) ?>
+      </span>
+      <div class="photo-side">
+        <label class="btn btn-secondary file-btn">
+          <input class="sr" type="file" name="cover" accept="image/jpeg,image/png,image/webp,image/*" data-photo aria-labelledby="cover-label cover-btn">
+          <?= icon('camera', 20) ?><span id="cover-btn"><?= empty($book['cover']) ? 'Take or choose a photo' : 'Change the photo' ?></span>
+        </label>
+        <p class="hint">A photo of the front cover makes the book easy to spot in lists.</p>
+        <?php if (!empty($book['cover'])): ?>
+        <label class="check"><input type="checkbox" name="remove_cover" value="1"><span>Remove the picture</span></label>
+        <?php else: ?>
+        <label class="check"><input type="checkbox" name="find_cover" value="1" checked><span>No photo? Look up the cover online from the ISBN or barcode</span></label>
+        <?php endif; ?>
+      </div>
+    </div>
   </div>
   <div class="field-row">
     <div class="field">

@@ -13,4 +13,7 @@
     <button class="btn btn-primary btn-block btn-lg" type="submit">Sign in</button>
     <p class="hint center">Forgot your PIN? Ask the library admin to set a new one.</p>
   </form>
+  <?php if ($settings->get('allow_signup') === '1'): ?>
+  <p class="center auth-alt">Want to borrow books? <a href="<?= e(url('/join')) ?>">Join the library</a></p>
+  <?php endif; ?>
 </div>

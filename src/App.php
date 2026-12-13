@@ -7,6 +7,7 @@ namespace Library;
 use Library\Controllers\AuthController;
 use Library\Controllers\BookController;
 use Library\Controllers\HomeController;
+use Library\Controllers\JoinController;
 use Library\Controllers\LendController;
 use Library\Controllers\MemberController;
 use Library\Controllers\SettingsController;
@@ -20,6 +21,7 @@ final class App
     private Settings $settings;
     private Auth $auth;
     private Sms $sms;
+    private Covers $covers;
     private Library $lib;
     private Router $router;
 
@@ -33,7 +35,8 @@ final class App
         $this->settings = new Settings($this->db);
         $this->auth = new Auth($this->db);
         $this->sms = new Sms($this->db, (array) ($config['sms'] ?? []));
-        $this->lib = new Library($this->db, $this->settings, $this->sms);
+        $this->covers = new Covers(self::coversDir($config), $config['cover_download'] ?? null);
+        $this->lib = new Library($this->db, $this->settings, $this->sms, $this->covers);
         $this->router = new Router();
         $this->routes();
     }
@@ -48,8 +51,27 @@ final class App
     public function auth(): Auth { return $this->auth; }
     public function sms(): Sms { return $this->sms; }
     public function lib(): Library { return $this->lib; }
+    public function covers(): Covers { return $this->covers; }
     public function basePath(): string { return $this->basePath; }
     public function debug(): bool { return (bool) ($this->config['debug'] ?? false); }
+
+    /**
+     * Cover pictures go in 'covers_path' from config.php, or else in a "covers"
+     * folder next to the SQLite file, so a disk that keeps the database keeps them too.
+     *
+     * @param array<string, mixed> $config
+     */
+    private static function coversDir(array $config): string
+    {
+        if (!empty($config['covers_path'])) {
+            return rtrim((string) $config['covers_path'], '/');
+        }
+        $db = (array) ($config['db'] ?? []);
+        if (($db['driver'] ?? 'sqlite') === 'sqlite' && !empty($db['path']) && $db['path'] !== ':memory:') {
+            return dirname((string) $db['path']) . '/covers';
+        }
+        return APP_ROOT . '/storage/covers';
+    }
 
     private function routes(): void
     {
@@ -60,12 +82,15 @@ final class App
         $members = new MemberController($this);
         $lend = new LendController($this);
         $set = new SettingsController($this);
+        $join = new JoinController($this);
 
         $r->get('/setup', [$auth, 'setupForm']);
         $r->post('/setup', [$auth, 'setup']);
         $r->get('/login', [$auth, 'loginForm']);
         $r->post('/login', [$auth, 'login']);
         $r->post('/logout', [$auth, 'logout']);
+        $r->get('/join', [$join, 'form']);
+        $r->post('/join', [$join, 'store']);
 
         $r->get('/', [$home, 'index']);
         $r->get('/search', [$home, 'search']);
@@ -79,6 +104,8 @@ final class App
         $r->get('/books/{id}/edit', [$books, 'edit']);
         $r->post('/books/{id}', [$books, 'update']);
         $r->post('/books/{id}/delete', [$books, 'destroy']);
+        $r->get('/books/{id}/cover', [$books, 'cover']);
+        $r->post('/books/{id}/cover/find', [$books, 'findCover']);
 
         $r->get('/members', [$members, 'index']);
         $r->get('/members/new', [$members, 'create']);
@@ -89,6 +116,8 @@ final class App
         $r->post('/members/{id}/renew', [$members, 'renew']);
         $r->post('/members/{id}/block', [$members, 'block']);
         $r->post('/members/{id}/unblock', [$members, 'unblock']);
+        $r->post('/members/{id}/deactivate', [$members, 'deactivate']);
+        $r->post('/members/{id}/activate', [$members, 'activate']);
         $r->post('/members/{id}/delete', [$members, 'destroy']);
 
         $r->get('/lend', [$lend, 'form']);
@@ -101,6 +130,7 @@ final class App
         $r->get('/settings', [$set, 'index']);
         $r->post('/settings/rules', [$set, 'saveRules']);
         $r->post('/settings/pin', [$set, 'changePin']);
+        $r->post('/settings/signup', [$set, 'saveSignup']);
         $r->get('/settings/staff/new', [$set, 'staffCreate']);
         $r->post('/settings/staff', [$set, 'staffStore']);
         $r->get('/settings/staff/{id}/edit', [$set, 'staffEdit']);
@@ -109,7 +139,7 @@ final class App
     }
 
     /** Pages anyone can open without signing in. */
-    private const PUBLIC_PATHS = ['/login', '/setup'];
+    private const PUBLIC_PATHS = ['/login', '/setup', '/join'];
 
     public function handle(Request $request): Response
     {

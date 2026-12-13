@@ -21,6 +21,9 @@ final class T
     public static string $db = '';
     public static array $session = [];
     public static ?App $app = null;
+    /** What the fake Open Library returns, by URL. */
+    public static array $online = [];
+    public static array $asked = [];
 
     public static function fresh(): void
     {
@@ -30,19 +33,51 @@ final class T
             }
         }
         self::$db = sys_get_temp_dir() . '/library-test-' . getmypid() . '.sqlite';
+        foreach (glob(self::covers() . '/*') ?: [] as $f) {
+            @unlink($f);
+        }
         self::$session = [];
+        self::$online = [];
+        self::$asked = [];
         self::boot();
     }
 
     public static function boot(): App
     {
         $_SESSION = self::$session;
-        self::$app = new App(['db' => ['driver' => 'sqlite', 'path' => self::$db], 'timezone' => 'Asia/Kolkata', 'sms' => ['driver' => 'test'], 'debug' => true]);
+        self::$app = new App([
+            'db' => ['driver' => 'sqlite', 'path' => self::$db], 'timezone' => 'Asia/Kolkata', 'sms' => ['driver' => 'test'], 'debug' => true,
+            'covers_path' => self::covers(),
+            'cover_download' => static function (string $url): ?string {
+                self::$asked[] = $url;
+                return self::$online[$url] ?? null;
+            },
+        ]);
         return self::$app;
     }
 
+    public static function covers(): string
+    {
+        return sys_get_temp_dir() . '/library-test-covers-' . getmypid();
+    }
+
+    /** A real picture, as a phone would upload it. */
+    public static function photo(int $w = 1200, int $h = 1600, string $type = 'jpg'): array
+    {
+        $img = imagecreatetruecolor($w, $h);
+        imagefill($img, 0, 0, (int) imagecolorallocate($img, 200, 40, 60));
+        $tmp = tempnam(sys_get_temp_dir(), 'cov');
+        $type === 'png' ? imagepng($img, $tmp) : imagejpeg($img, $tmp, 90);
+        return ['name' => 'IMG_0001.' . $type, 'type' => 'image/' . $type, 'tmp_name' => $tmp, 'error' => UPLOAD_ERR_OK, 'size' => filesize($tmp)];
+    }
+
+    public static function upload(string $path, array $data, array $files): Response
+    {
+        return self::req('POST', $path, $data, [], $files);
+    }
+
     /** One request in a fresh app instance, carrying the session like a browser cookie. */
-    public static function req(string $method, string $path, array $data = [], array $headers = []): Response
+    public static function req(string $method, string $path, array $data = [], array $headers = [], array $files = []): Response
     {
         $app = self::boot();
         $query = [];
@@ -53,7 +88,7 @@ final class T
         if ($method === 'POST' && !array_key_exists('_token', $data)) {
             $data['_token'] = \Library\Csrf::token();
         }
-        $res = $app->handle(new Request($method, $path, $method === 'GET' ? $query + $data : $query, $method === 'POST' ? $data : [], $headers));
+        $res = $app->handle(new Request($method, $path, $method === 'GET' ? $query + $data : $query, $method === 'POST' ? $data : [], $headers, $files));
         self::$session = $_SESSION;
         return $res;
     }
@@ -331,6 +366,224 @@ $tests['staff roles and library rules'] = function () {
     T::eq(422, sign_in('9000000001', '8642')->status, 'switched-off staff cannot sign in');
 };
 
+$tests['book cover pictures: upload, shrink, show, replace, remove'] = function () {
+    setup_library();
+    $r = T::upload('/books', ['title' => 'Thirukkural', 'author' => 'Thiruvalluvar'], ['cover' => T::photo(3000, 4000)]);
+    T::eq(303, $r->status, 'book with photo saved');
+    $book = T::db()->one('SELECT * FROM books');
+    T::ok((bool) preg_match('/^[a-f0-9]{16}\.jpg$/', (string) $book['cover']), 'cover file name stored');
+    $file = T::covers() . '/' . $book['cover'];
+    T::ok(is_file($file), 'picture kept in the covers folder');
+    [$w, $h] = getimagesize($file);
+    T::ok(max($w, $h) <= 640 && $w === 480, 'big photo shrunk to 640px');
+    T::ok(filesize($file) < 200 * 1024, 'stored picture is small');
+    $id = (int) $book['id'];
+
+    $list = T::req('GET', '/books')->body;
+    T::ok(str_contains($list, 'src="/books/' . $id . '/cover?v='), 'list shows the picture');
+    T::ok(str_contains(T::req('GET', "/books/$id")->body, 'cover-lg cover-img'), 'details show the big picture');
+    T::ok(str_contains(T::req('GET', "/lend?book=$id")->body, 'cover-img'), 'lend page shows the picture');
+    $img = T::req('GET', "/books/$id/cover");
+    T::eq(200, $img->status, 'picture served');
+    T::eq('image/jpeg', $img->headers['Content-Type'] ?? '', 'as a JPEG');
+    T::ok(str_contains($img->headers['Cache-Control'] ?? '', 'immutable'), 'cached by the browser');
+    T::eq(file_get_contents($file), $img->body, 'the right bytes');
+
+    // Replace it: the old file goes.
+    T::upload("/books/$id", ['title' => 'Thirukkural', 'author' => 'Thiruvalluvar'], ['cover' => T::photo(400, 600, 'png')]);
+    $new = (string) T::db()->value('SELECT cover FROM books WHERE id = ?', [$id]);
+    T::ok($new !== $book['cover'] && is_file(T::covers() . '/' . $new), 'new picture saved');
+    T::ok(!is_file($file), 'old picture removed');
+
+    // Not a picture: refused, and nothing changes.
+    $bad = tempnam(sys_get_temp_dir(), 'bad');
+    file_put_contents($bad, "<?php echo 'hi';");
+    $r = T::upload("/books/$id", ['title' => 'Thirukkural'], ['cover' => ['name' => 'x.jpg', 'type' => 'image/jpeg', 'tmp_name' => $bad, 'error' => 0, 'size' => 16]]);
+    T::ok(str_contains($r->body, 'Please choose a photo'), 'a file that is not a picture is refused');
+    T::eq($new, (string) T::db()->value('SELECT cover FROM books WHERE id = ?', [$id]), 'picture unchanged');
+    $r = T::upload('/books', ['title' => 'Bad photo book'], ['cover' => ['name' => 'x.jpg', 'type' => 'image/jpeg', 'tmp_name' => $bad, 'error' => 0, 'size' => 16]]);
+    T::eq(0, (int) T::db()->value("SELECT COUNT(*) FROM books WHERE title = 'Bad photo book'"), 'no half-saved book');
+    $r = T::upload('/books', ['title' => 'Huge'], ['cover' => ['name' => 'x.jpg', 'type' => 'image/jpeg', 'tmp_name' => '', 'error' => UPLOAD_ERR_INI_SIZE, 'size' => 0]]);
+    T::ok(str_contains($r->body, 'too big'), 'too-big upload explained');
+
+    // A duplicate barcode fails after the photo was read: the photo is not left behind.
+    T::req('POST', '/books', ['title' => 'Other', 'barcode' => '111']);
+    $before = count(glob(T::covers() . '/*'));
+    T::upload('/books', ['title' => 'Dup', 'barcode' => '111'], ['cover' => T::photo(300, 400)]);
+    T::eq($before, count(glob(T::covers() . '/*')), 'no stray picture when the book is not saved');
+
+    // Remove it.
+    T::req('POST', "/books/$id", ['title' => 'Thirukkural', 'remove_cover' => '1']);
+    T::eq(null, T::db()->value('SELECT cover FROM books WHERE id = ?', [$id]), 'picture removed from the book');
+    T::ok(!is_file(T::covers() . '/' . $new), 'file removed');
+    T::eq(404, T::req('GET', "/books/$id/cover")->status, 'no picture, 404');
+    T::ok(str_contains(T::req('GET', '/books')->body, 'tone-'), 'letters shown again');
+
+    // Removing a book removes its picture.
+    T::upload("/books/$id", ['title' => 'Thirukkural'], ['cover' => T::photo(300, 400)]);
+    $last = (string) T::db()->value('SELECT cover FROM books WHERE id = ?', [$id]);
+    T::req('POST', "/books/$id/delete");
+    T::ok(!is_file(T::covers() . '/' . $last), 'picture removed with the book');
+
+    // Pictures need a signed-in staff member.
+    $id2 = T::lib()->saveBook(['title' => 'Private']);
+    T::upload("/books/$id2", ['title' => 'Private'], ['cover' => T::photo(300, 400)]);
+    T::$session = [];
+    T::eq(303, T::req('GET', "/books/$id2/cover")->status, 'signed out: sent to sign in');
+};
+
+$tests['cover found online by ISBN'] = function () {
+    setup_library();
+    ob_start();
+    imagejpeg(imagecreatetruecolor(300, 450));
+    $jpeg = (string) ob_get_clean();
+    T::$online['https://covers.openlibrary.org/b/isbn/9780143031031-L.jpg?default=false'] = $jpeg;
+
+    $r = T::req('POST', '/books', ['title' => 'Wings of Fire', 'isbn' => '978-0-14-303103-1', 'find_cover' => '1']);
+    $book = T::db()->one("SELECT * FROM books WHERE title = 'Wings of Fire'");
+    T::ok(!empty($book['cover']), 'cover fetched when saving');
+    T::ok(str_contains((string) (T::$session['flash']['text'] ?? ''), 'Found its cover online'), 'told it was found');
+
+    T::req('POST', '/books', ['title' => 'Unknown', 'barcode' => '9789999999999', 'find_cover' => '1']);
+    T::eq(null, T::db()->value("SELECT cover FROM books WHERE title = 'Unknown'"), 'nothing found, no cover, still saved');
+    T::ok(in_array('https://covers.openlibrary.org/b/isbn/9789999999999-L.jpg?default=false', T::$asked, true), 'an ISBN barcode is used too');
+
+    T::$asked = [];
+    T::req('POST', '/books', ['title' => 'No look-up', 'isbn' => '9780143031031']);
+    T::eq([], T::$asked, 'no look-up unless asked');
+    T::req('POST', '/books', ['title' => 'No ISBN', 'barcode' => 'LIB-0042', 'find_cover' => '1']);
+    T::eq([], T::$asked, 'no look-up without an ISBN');
+
+    $id = (int) T::db()->value("SELECT id FROM books WHERE title = 'No look-up'");
+    T::ok(str_contains(T::req('GET', "/books/$id")->body, 'Find the cover online'), 'details page offers the look-up');
+    $j = T::json("/books/$id/cover/find");
+    T::ok($j['ok'] ?? false, 'found from the details page');
+    $id = (int) T::db()->value("SELECT id FROM books WHERE title = 'Unknown'");
+    $j = T::json("/books/$id/cover/find");
+    T::eq(422, $j['status'], 'not found is explained');
+    T::ok(str_contains($j['message'] ?? '', 'No cover was found online'), 'with a clear message');
+    T::eq(null, \Library\Covers::isbn('12345'), 'short numbers are not ISBNs');
+    T::eq('080442957X', \Library\Covers::isbn('0-8044-2957-x'), 'ISBN-10 with X');
+};
+
+$tests['people join online and get a card straight away'] = function () {
+    setup_library();
+    T::$session = [];
+    $r = T::req('GET', '/join');
+    T::eq(200, $r->status, 'sign-up page is public');
+    T::ok(str_contains($r->body, 'Join the library') && str_contains($r->body, 'Sivakasi Public Library'), 'shows the library');
+    T::ok(str_contains(T::req('GET', '/login')->body, 'href="/join"'), 'sign-in page links to it');
+
+    $r = T::req('POST', '/join', ['name' => 'Lakshmi Narayanan', 'phone' => '98940 11111']);
+    T::eq('/join?done=1', $r->headers['Location'] ?? '', 'joined');
+    $m = T::db()->one("SELECT * FROM members WHERE name = 'Lakshmi Narayanan'");
+    T::eq('active', $m['status'], 'approved automatically');
+    T::eq(1, (int) $m['joined_online'], 'marked as joined online');
+    T::eq('+919894011111', $m['phone'], 'phone in full');
+    T::ok($m['valid_till'] > date('Y-m-d'), 'card valid');
+    $r = T::req('GET', '/join?done=1');
+    T::ok(str_contains($r->body, 'Welcome, Lakshmi Narayanan') && str_contains($r->body, (string) $m['card_no']), 'card number shown');
+    T::eq(0, (int) T::db()->value('SELECT COUNT(*) FROM sms_outbox'), 'no SMS sent from the public page');
+    T::eq(303, T::req('GET', '/members')->status, 'the public still cannot see members');
+
+    $r = T::req('POST', '/join', ['name' => 'Someone Else', 'phone' => '+91 98940 11111']);
+    T::ok(str_contains($r->body, 'already registered'), 'same phone twice is refused');
+    $r = T::req('POST', '/join', ['name' => 'A', 'phone' => '9894022222']);
+    T::ok(str_contains($r->body, 'full name'), 'name needed');
+    $r = T::req('POST', '/join', ['name' => 'Short Phone', 'phone' => '12345']);
+    T::ok(str_contains($r->body, '10 digits'), 'phone checked');
+    $r = T::req('POST', '/join', ['name' => 'Bot', 'phone' => '9894033333', 'website' => 'http://spam.example']);
+    T::eq(0, (int) T::db()->value("SELECT COUNT(*) FROM members WHERE name = 'Bot'"), 'hidden field catches bots');
+    $r = T::req('POST', '/join', ['_token' => 'x', 'name' => 'No Token', 'phone' => '9894044444']);
+    T::eq(0, (int) T::db()->value("SELECT COUNT(*) FROM members WHERE name = 'No Token'"), 'security token needed');
+
+    // Limits: a few per hour from one address, a cap for everyone.
+    T::db()->run('DELETE FROM signups');
+    $_SERVER['REMOTE_ADDR'] = '203.0.113.9';
+    for ($i = 0; $i < 4; $i++) {
+        $last = T::req('POST', '/join', ['name' => "Flood $i", 'phone' => '97000000' . $i . '0']);
+    }
+    T::eq(3, (int) T::db()->value("SELECT COUNT(*) FROM members WHERE name LIKE 'Flood%'"), 'three per hour from one address');
+    T::ok(str_contains($last->body, 'Too many sign-ups'), 'then asked to wait');
+    unset($_SERVER['REMOTE_ADDR']);
+
+    // Staff see them, and the admin can close the page.
+    sign_in('9876543210', '2468');
+    T::ok(str_contains(T::req('GET', '/')->body, 'joined online this week'), 'home tells staff about new members');
+    $r = T::req('GET', '/members?filter=online');
+    T::ok(str_contains($r->body, 'Lakshmi Narayanan'), 'Joined online list');
+    $r = T::req('GET', '/settings');
+    T::ok(str_contains($r->body, 'id="join-link"') && str_contains($r->body, '/join'), 'settings shows the link to share');
+    T::req('POST', '/settings/signup', ['allow_signup' => '0']);
+    T::$session = [];
+    T::ok(str_contains(T::req('GET', '/join')->body, 'Online sign-up is closed'), 'closed page');
+    T::ok(!str_contains(T::req('GET', '/login')->body, 'href="/join"'), 'no link when closed');
+    T::eq(403, T::req('POST', '/join', ['name' => 'Late Comer', 'phone' => '9894055555'])->status, 'closed for posts too');
+    T::eq(0, (int) T::db()->value("SELECT COUNT(*) FROM members WHERE name = 'Late Comer'"), 'nobody added');
+};
+
+$tests['staff deactivate and reactivate member accounts'] = function () {
+    setup_library();
+    $lib = T::lib();
+    T::req('POST', '/settings/staff', ['name' => 'Lata', 'phone' => '9000000002', 'role' => 'librarian', 'pin' => '1357']);
+    sign_in('9000000002', '1357');
+    $m = $lib->saveMember(['name' => 'Ravi', 'phone' => '9840000010']);
+    $b = $lib->saveBook(['title' => 'Kural']);
+    $b2 = $lib->saveBook(['title' => 'Silappatikaram']);
+    $lib->lend($m, $b, date('Y-m-d', strtotime('+7 days')), null);
+
+    $r = T::req('POST', "/members/$m/deactivate");
+    T::eq(303, $r->status, 'a librarian can deactivate');
+    T::eq('inactive', T::lib()->member($m)['status'], 'account off');
+    T::ok(str_contains((string) (T::$session['flash']['text'] ?? ''), 'still have 1 book'), 'reminds about books still out');
+    T::eq('inactive', T::lib()->memberStatus(T::lib()->member($m))['key'], 'shows as deactivated');
+    $j = T::json('/lend', ['member_id' => $m, 'book_id' => $b2, 'due' => '14']);
+    T::eq(422, $j['status'], 'cannot borrow');
+    T::ok(str_contains($j['message'] ?? '', 'deactivated'), 'reason given');
+    $page = T::req('GET', "/members/$m")->body;
+    T::ok(str_contains($page, 'Reactivate this account') && !str_contains($page, 'Deactivate account'), 'profile offers reactivation');
+    T::ok(str_contains(T::req('GET', '/members?filter=inactive')->body, 'Ravi'), 'Deactivated list');
+    T::ok(str_contains(T::req('GET', "/lend?member=$m")->body, 'deactivated'), 'lend page explains');
+    $id = (int) T::db()->value("SELECT id FROM loans WHERE member_id = ?", [$m]);
+    T::ok(T::json("/loans/$id/return")['ok'] ?? false, 'books can still come back');
+
+    T::req('POST', "/members/$m/activate");
+    T::eq('active', T::lib()->member($m)['status'], 'account on again');
+    T::eq(200, T::json('/lend', ['member_id' => $m, 'book_id' => $b2, 'due' => '14'])['status'], 'can borrow again');
+};
+
+$tests['an older database is upgraded in place'] = function () {
+    T::fresh();
+    $pdo = new PDO('sqlite:' . T::$db);
+    $pdo->exec('DROP TABLE IF EXISTS signups');
+    foreach (['books', 'members'] as $t) {
+        $cols = array_column($pdo->query("PRAGMA table_info($t)")->fetchAll(PDO::FETCH_ASSOC), 'name');
+        T::ok(in_array($t === 'books' ? 'cover' : 'status', $cols, true), "$t has the new column");
+    }
+    // Rebuild a version 1 database by hand, with a member and a book in it.
+    unset($pdo);
+    foreach (glob(T::$db . '*') as $f) {
+        @unlink($f);
+    }
+    $pdo = new PDO('sqlite:' . T::$db);
+    $pdo->exec("CREATE TABLE settings (name VARCHAR(64) PRIMARY KEY, value TEXT)");
+    $pdo->exec("INSERT INTO settings VALUES ('schema_version', '1'), ('set_up', '1')");
+    $pdo->exec("CREATE TABLE members (id INTEGER PRIMARY KEY AUTOINCREMENT, card_no VARCHAR(20) NOT NULL UNIQUE, name TEXT NOT NULL, phone VARCHAR(20) NOT NULL, valid_till TEXT NOT NULL, blocked INTEGER NOT NULL DEFAULT 0, note TEXT, created_at TEXT NOT NULL)");
+    $pdo->exec("CREATE TABLE books (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, author TEXT NOT NULL DEFAULT '', shelf VARCHAR(64) NOT NULL DEFAULT '', barcode VARCHAR(64) NULL UNIQUE, isbn VARCHAR(20) NULL, note TEXT, created_at TEXT NOT NULL)");
+    $pdo->exec("INSERT INTO members (card_no, name, phone, valid_till, created_at) VALUES ('0001', 'Old Member', '+919840000001', '2099-01-01', '2026-01-01 10:00:00')");
+    $pdo->exec("INSERT INTO books (title, created_at) VALUES ('Old Book', '2026-01-01 10:00:00')");
+    unset($pdo);
+    T::boot();
+    T::eq('2', (string) T::db()->value("SELECT value FROM settings WHERE name = 'schema_version'"), 'upgraded to version 2');
+    $m = T::db()->one("SELECT * FROM members WHERE name = 'Old Member'");
+    T::eq('active', $m['status'], 'existing members stay active');
+    T::eq(0, (int) $m['joined_online'], 'and were added at the desk');
+    T::eq(null, T::db()->value("SELECT cover FROM books WHERE title = 'Old Book'"), 'existing books have no picture yet');
+    T::eq(0, (int) T::db()->value('SELECT COUNT(*) FROM signups'), 'sign-up log ready');
+    T::boot();
+    T::eq('2', (string) T::db()->value("SELECT value FROM settings WHERE name = 'schema_version'"), 'running again changes nothing');
+};
+
 $tests['every screen renders for phones and desktops'] = function () {
     setup_library();
     $lib = T::lib();
@@ -338,7 +591,7 @@ $tests['every screen renders for phones and desktops'] = function () {
     $b = $lib->saveBook(['title' => 'Book & "Quotes"', 'author' => "O'Brien"]);
     $lib->lend($m, $b, date('Y-m-d', strtotime('+7 days')), null);
     $pages = ['/', '/books', '/books?filter=shelf', '/books?filter=lent', '/books?filter=late', '/books?filter=out', '/books/new', "/books/$b", "/books/$b/edit",
-        '/members', '/members?filter=books', '/members?filter=late', '/members?filter=blocked', '/members?filter=expiring', '/members/new', "/members/$m", "/members/$m/edit",
+        '/members', '/members?filter=books', '/members?filter=late', '/members?filter=blocked', '/members?filter=expiring', '/members/new', "/members/$m", "/members/$m/edit", '/members?filter=online', '/members?filter=inactive', '/join',
         '/lend', "/lend?member=$m", "/lend?book=$b", '/search?q=book', '/late', '/how-it-works', '/settings', '/settings/staff/new', '/nope'];
     foreach ($pages as $p) {
         $r = T::req('GET', $p);
@@ -378,8 +631,9 @@ foreach ($tests as $name => $fn) {
         echo "    - $f\n";
     }
 }
-foreach (glob(T::$db . '*') ?: [] as $f) {
+foreach (array_merge(glob(T::$db . '*') ?: [], glob(T::covers() . '/*') ?: []) as $f) {
     @unlink($f);
 }
+@rmdir(T::covers());
 printf("\n%d checks passed, %d failed.\n", T::$pass, count(T::$fails));
 exit(T::$fails ? 1 : 0);

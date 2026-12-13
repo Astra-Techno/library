@@ -14,6 +14,7 @@ final class Library
         private Db $db,
         private Settings $settings,
         private Sms $sms,
+        private Covers $covers,
     ) {
     }
 
@@ -138,6 +139,43 @@ final class Library
         }
         $this->db->run('DELETE FROM loans WHERE book_id = ?', [$id]);
         $this->db->run('DELETE FROM books WHERE id = ?', [$id]);
+        $this->covers->delete($book['cover'] ?? null);
+    }
+
+    /** Give a book a new cover picture (a stored file name), or none. The old file is removed. */
+    public function setCover(int $id, ?string $name): void
+    {
+        $old = $this->db->value('SELECT cover FROM books WHERE id = ?', [$id]);
+        $this->db->run('UPDATE books SET cover = ? WHERE id = ?', [$name, $id]);
+        if ($old && $old !== $name) {
+            $this->covers->delete((string) $old);
+        }
+    }
+
+    /** Try to fetch a missing cover from Open Library by the book's ISBN (or an ISBN barcode). */
+    public function findCoverOnline(int $id): bool
+    {
+        $book = $this->book($id);
+        if (!$book) {
+            return false;
+        }
+        $isbn = Covers::isbn($book['isbn'] ?? null) ?? Covers::isbn($book['barcode'] ?? null);
+        if ($isbn === null) {
+            return false;
+        }
+        $name = $this->covers->fromIsbn($isbn);
+        if ($name === null) {
+            return false;
+        }
+        $this->setCover($id, $name);
+        return true;
+    }
+
+    /** The address of a book's cover picture, or null when it has none. */
+    public static function coverUrl(array $book): ?string
+    {
+        $cover = (string) ($book['cover'] ?? '');
+        return $cover === '' ? null : url('/books/' . (int) $book['id'] . '/cover', ['v' => substr($cover, 0, 8)]);
     }
 
     /** @return list<array<string, mixed>> */
@@ -192,8 +230,12 @@ final class Library
         } elseif ($filter === 'blocked') {
             $where[] = '(blocked = 1 OR late_loans >= :blockafter)';
             $params['blockafter'] = max(1, $this->settings->int('block_after_late'));
+        } elseif ($filter === 'inactive') {
+            $where[] = "status = 'inactive'";
+        } elseif ($filter === 'online') {
+            $where[] = 'joined_online = 1';
         } elseif ($filter === 'expiring') {
-            $where[] = 'valid_till <= :soon';
+            $where[] = "valid_till <= :soon AND status = 'active'";
             $params['soon'] = date('Y-m-d', strtotime('+30 days'));
         }
         if ($q !== '') {
@@ -220,6 +262,9 @@ final class Library
     public function memberStatus(array $m): array
     {
         $blockAfter = max(1, $this->settings->int('block_after_late'));
+        if (($m['status'] ?? 'active') === 'inactive') {
+            return ['key' => 'inactive', 'label' => 'Deactivated'];
+        }
         if ((int) $m['blocked'] === 1 || (int) $m['late_loans'] >= $blockAfter) {
             return ['key' => 'blocked', 'label' => 'Blocked'];
         }
@@ -258,22 +303,27 @@ final class Library
         return str_pad((string) ($max + 1), 4, '0', STR_PAD_LEFT);
     }
 
+    /** A member's phone number in full international form, e.g. +919840012345. */
+    private static function memberPhone(string $input): string
+    {
+        $phone = clean_phone($input);
+        if (strlen(ltrim($phone, '+')) < 10 || strlen(ltrim($phone, '+')) > 15) {
+            throw new RuleError('Please type a phone number with at least 10 digits.');
+        }
+        if (!str_starts_with($phone, '+') && strlen($phone) === 10) {
+            return '+91' . $phone;
+        }
+        return str_starts_with($phone, '+') ? $phone : '+' . $phone;
+    }
+
     /** @param array<string, string> $data */
     public function saveMember(array $data, ?int $id = null): int
     {
         $name = trim($data['name'] ?? '');
-        $phone = clean_phone($data['phone'] ?? '');
         if ($name === '') {
             throw new RuleError('Please type the member\'s full name.');
         }
-        if (strlen(ltrim($phone, '+')) < 10) {
-            throw new RuleError('Please type a phone number with at least 10 digits.');
-        }
-        if (!str_starts_with($phone, '+') && strlen($phone) === 10) {
-            $phone = '+91' . $phone;
-        } elseif (!str_starts_with($phone, '+')) {
-            $phone = '+' . $phone;
-        }
+        $phone = self::memberPhone($data['phone'] ?? '');
         $row = ['name' => mb_substr($name, 0, 120), 'phone' => $phone, 'note' => trim($data['note'] ?? '') ?: null];
 
         if ($id) {
@@ -321,6 +371,75 @@ final class Library
         $this->db->run('UPDATE members SET blocked = ? WHERE id = ?', [$blocked ? 1 : 0, $id]);
     }
 
+    /** Switch a member's account off (they can't borrow) or back on. Their history stays. */
+    public function setActive(int $id, bool $active): void
+    {
+        $this->db->run('UPDATE members SET status = ? WHERE id = ?', [$active ? 'active' : 'inactive', $id]);
+    }
+
+    /* ------------------------------------------------------ Online sign-up */
+
+    public const SIGNUPS_PER_HOUR_EACH = 3;
+    public const SIGNUPS_PER_HOUR_ALL = 30;
+
+    public function signupOpen(): bool
+    {
+        return $this->settings->get('allow_signup') === '1';
+    }
+
+    /**
+     * Someone joins the library from the public sign-up page. They become a
+     * member straight away (staff can deactivate the account later) and get
+     * their card number on screen. No SMS is sent, so the page can't be used
+     * to send messages to other people's phones.
+     *
+     * @param array<string, string> $data name and phone
+     * @param string $client who is signing up (a hash of their address), for the limits
+     */
+    public function signUp(array $data, string $client): int
+    {
+        if (!$this->signupOpen()) {
+            throw new RuleError('Online sign-up is closed. Please ask at the library desk.');
+        }
+        $name = trim(preg_replace('/[\p{C}]+/u', ' ', $data['name'] ?? '') ?? '');
+        $name = preg_replace('/\s+/u', ' ', $name) ?? $name;
+        if (mb_strlen($name) < 2) {
+            throw new RuleError('Please type your full name.');
+        }
+        if (mb_strlen($name) > 120) {
+            throw new RuleError('Please type a shorter name.');
+        }
+        $phone = self::memberPhone($data['phone'] ?? '');
+
+        // Every try counts toward the limits, including ones with a number that is already registered.
+        $hourAgo = date('Y-m-d H:i:s', time() - 3600);
+        $this->db->run('DELETE FROM signups WHERE created_at < ?', [date('Y-m-d H:i:s', time() - 86400)]);
+        if ((int) $this->db->value('SELECT COUNT(*) FROM signups WHERE client = ? AND created_at >= ?', [$client, $hourAgo]) >= self::SIGNUPS_PER_HOUR_EACH) {
+            throw new RuleError('Too many sign-ups from this phone. Please try again in an hour, or ask at the library desk.');
+        }
+        if ((int) $this->db->value('SELECT COUNT(*) FROM signups WHERE created_at >= ?', [$hourAgo]) >= self::SIGNUPS_PER_HOUR_ALL) {
+            throw new RuleError('A lot of people are signing up right now. Please try again in an hour.');
+        }
+        $this->db->insert('signups', ['client' => $client, 'created_at' => now()]);
+
+        return $this->db->transaction(function () use ($name, $phone) {
+            if ($this->db->value('SELECT id FROM members WHERE phone = ?', [$phone])) {
+                throw new RuleError('This phone number is already registered with the library. Please ask at the library desk for your card number.');
+            }
+            return $this->db->insert('members', [
+                'card_no' => $this->nextCardNo(),
+                'name' => $name,
+                'phone' => $phone,
+                'valid_till' => date('Y-m-d', strtotime('+' . max(1, $this->settings->int('card_valid_months')) . ' months')),
+                'blocked' => 0,
+                'status' => 'active',
+                'joined_online' => 1,
+                'note' => null,
+                'created_at' => now(),
+            ]);
+        });
+    }
+
     public function deleteMember(int $id): void
     {
         $m = $this->member($id) ?? throw new RuleError('That member is not in the library.');
@@ -349,6 +468,9 @@ final class Library
     public function cannotBorrow(array $m): ?string
     {
         $blockAfter = max(1, $this->settings->int('block_after_late'));
+        if (($m['status'] ?? 'active') === 'inactive') {
+            return 'This member\'s account is deactivated. Reactivate it on their profile first.';
+        }
         if ((int) $m['blocked'] === 1) {
             return 'This member is blocked. Unblock them on their profile first.';
         }
@@ -473,7 +595,7 @@ final class Library
         );
     }
 
-    /** @return array{shelf: int, lent: int, late: int, members: int, books: int} */
+    /** @return array{shelf: int, lent: int, late: int, members: int, books: int, joined_this_week: int} */
     public function stats(): array
     {
         $books = (int) $this->db->value('SELECT COUNT(*) FROM books');
@@ -484,7 +606,8 @@ final class Library
             'shelf' => $books - $open,
             'lent' => $open - $late,
             'late' => $late,
-            'members' => (int) $this->db->value('SELECT COUNT(*) FROM members'),
+            'members' => (int) $this->db->value("SELECT COUNT(*) FROM members WHERE status = 'active'"),
+            'joined_this_week' => (int) $this->db->value('SELECT COUNT(*) FROM members WHERE joined_online = 1 AND created_at >= ?', [date('Y-m-d 00:00:00', strtotime('-6 days'))]),
         ];
     }
 

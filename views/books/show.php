@@ -1,7 +1,7 @@
 <?php
 /** @var array $book @var array $history */
 $st = \Library\Library::bookStatus($book);
-$letters = mb_convert_case(mb_substr(preg_replace('/[^\p{L}\p{N}]/u', '', (string) $book['title']) ?: '?', 0, 2), MB_CASE_TITLE);
+$canFind = empty($book['cover']) && (\Library\Covers::isbn($book['isbn'] ?? null) ?? \Library\Covers::isbn($book['barcode'] ?? null)) !== null;
 $here = url('/books/' . $book['id']);
 ?>
 <div class="sheet-page" data-sheet-content>
@@ -10,7 +10,7 @@ $here = url('/books/' . $book['id']);
   </div>
 
   <div class="book-hero">
-    <span class="cover cover-lg tone-<?= e(avatar_tone((string) $book['title'])) ?>" aria-hidden="true"><?= e($letters) ?></span>
+    <?= partial('partials/cover', ['book' => $book, 'size' => 'lg']) ?>
     <div>
       <h1 class="book-title"><?= e($book['title']) ?></h1>
       <p class="muted"><?= e($book['author'] ?: 'Author not added') ?></p>
@@ -48,7 +48,13 @@ $here = url('/books/' . $book['id']);
     <?php else: ?>
       <a class="btn btn-primary btn-block" href="<?= e(url('/lend', ['book' => $book['id']])) ?>"><?= icon('arrow-right', 20) ?>Lend this book</a>
     <?php endif; ?>
-    <a class="btn btn-ghost btn-block" href="<?= e(url('/books/' . $book['id'] . '/edit')) ?>"><?= icon('edit', 20) ?>Edit details</a>
+    <?php if ($canFind): ?>
+    <form method="post" action="<?= e(url('/books/' . $book['id'] . '/cover/find')) ?>">
+      <?= csrf_field() ?><input type="hidden" name="back" value="<?= e($here) ?>">
+      <button class="btn btn-ghost btn-block" type="submit"><?= icon('search', 20) ?>Find the cover online</button>
+    </form>
+    <?php endif; ?>
+    <a class="btn btn-ghost btn-block" href="<?= e(url('/books/' . $book['id'] . '/edit')) ?>"><?= icon('edit', 20) ?>Edit details<?= empty($book['cover']) ? ' or add a photo' : '' ?></a>
   </div>
 
   <?php if ($history): ?>

@@ -17,7 +17,27 @@ final class SettingsController extends Controller
             'title' => 'Settings',
             'nav' => 'settings',
             'staff' => $this->app->auth()->isAdmin() ? $this->lib->staff() : [],
+            'joinUrl' => $this->joinUrl($r),
         ]);
+    }
+
+    public function saveSignup(Request $r): Response
+    {
+        $this->app->requireAdmin();
+        $on = $r->str('allow_signup') === '1';
+        $this->app->settings()->set('allow_signup', $on ? '1' : '0');
+        return $this->app->done($r, $on ? 'People can join the library online.' : 'Online sign-up is turned off.', url('/settings'));
+    }
+
+    /** The full address of the sign-up page, to share or print as a QR code. */
+    private function joinUrl(Request $r): string
+    {
+        $host = $r->headers['x-forwarded-host'] ?? $r->headers['host'] ?? '';
+        if ($host === '' || !preg_match('/^[A-Za-z0-9.\-]+(:\d+)?$/', $host)) {
+            return url('/join');
+        }
+        $https = ($r->headers['x-forwarded-proto'] ?? '') === 'https' || (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
+        return ($https ? 'https://' : 'http://') . $host . url('/join');
     }
 
     public function saveRules(Request $r): Response
