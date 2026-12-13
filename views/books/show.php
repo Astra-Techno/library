@@ -1,5 +1,5 @@
 <?php
-/** @var array $book @var array $history */
+/** @var array $book @var array $history @var array $holds */
 $st = \Library\Library::bookStatus($book);
 $canFind = empty($book['cover']) && (\Library\Covers::isbn($book['isbn'] ?? null) ?? \Library\Covers::isbn($book['barcode'] ?? null)) !== null;
 $here = url('/books/' . $book['id']);
@@ -45,6 +45,9 @@ $here = url('/books/' . $book['id']);
         <button class="btn btn-secondary btn-block" type="submit"><?= icon('message', 20) ?>Send a reminder SMS</button>
       </form>
       <?php endif; ?>
+    <?php elseif (!empty($book['hold_id'])): ?>
+      <p class="alert alert-info">Kept for <?= e($book['hold_member_name']) ?> until <?= e(nice_date((string) $book['hold_keep_till'])) ?>. They have it on hold and got a message that it's back.</p>
+      <a class="btn btn-primary btn-block" href="<?= e(url('/lend', ['book' => $book['id'], 'member' => $book['hold_member_id']])) ?>"><?= icon('arrow-right', 20) ?>Lend it to <?= e(explode(' ', (string) $book['hold_member_name'])[0]) ?></a>
     <?php else: ?>
       <a class="btn btn-primary btn-block" href="<?= e(url('/lend', ['book' => $book['id']])) ?>"><?= icon('arrow-right', 20) ?>Lend this book</a>
     <?php endif; ?>
@@ -56,6 +59,27 @@ $here = url('/books/' . $book['id']);
     <?php endif; ?>
     <a class="btn btn-ghost btn-block" href="<?= e(url('/books/' . $book['id'] . '/edit')) ?>"><?= icon('edit', 20) ?>Edit details<?= empty($book['cover']) ? ' or add a photo' : '' ?></a>
   </div>
+
+  <?php if (!empty($holds)): ?>
+  <section class="section">
+    <h2 class="h3">Holds</h2>
+    <ul class="list list-compact">
+      <?php foreach ($holds as $i => $h): ?>
+      <li class="row row-static">
+        <?= partial('partials/avatar', ['m' => ['id' => $h['member_id'], 'name' => $h['member_name'], 'photo' => $h['photo']]]) ?>
+        <span class="row-main">
+          <span class="row-title"><a href="<?= e(url('/members/' . $h['member_id'])) ?>"><?= e($h['member_name']) ?></a></span>
+          <span class="row-sub"><?= $h['status'] === 'ready' ? 'Kept for them till ' . e(nice_date((string) $h['keep_till'], false)) : 'Waiting since ' . e(nice_date(substr((string) $h['created_at'], 0, 10), false)) ?></span>
+        </span>
+        <form method="post" action="<?= e(url('/holds/' . $h['id'] . '/cancel')) ?>" data-confirm="Cancel <?= e($h['member_name']) ?>'s hold? They get a message in the app.">
+          <?= csrf_field() ?><input type="hidden" name="back" value="<?= e($here) ?>">
+          <button class="btn btn-ghost btn-sm" type="submit">Cancel</button>
+        </form>
+      </li>
+      <?php endforeach; ?>
+    </ul>
+  </section>
+  <?php endif; ?>
 
   <?php if ($history): ?>
   <section class="section">

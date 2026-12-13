@@ -33,7 +33,7 @@ final class T
             }
         }
         self::$db = sys_get_temp_dir() . '/library-test-' . getmypid() . '.sqlite';
-        foreach (glob(self::covers() . '/*') ?: [] as $f) {
+        foreach (array_merge(glob(self::covers() . '/*') ?: [], glob(self::photos() . '/*') ?: []) as $f) {
             @unlink($f);
         }
         self::$session = [];
@@ -48,6 +48,7 @@ final class T
         self::$app = new App([
             'db' => ['driver' => 'sqlite', 'path' => self::$db], 'timezone' => 'Asia/Kolkata', 'sms' => ['driver' => 'test'], 'debug' => true,
             'covers_path' => self::covers(),
+            'photos_path' => self::photos(),
             'cover_download' => static function (string $url): ?string {
                 self::$asked[] = $url;
                 return self::$online[$url] ?? null;
@@ -59,6 +60,11 @@ final class T
     public static function covers(): string
     {
         return sys_get_temp_dir() . '/library-test-covers-' . getmypid();
+    }
+
+    public static function photos(): string
+    {
+        return sys_get_temp_dir() . '/library-test-photos-' . getmypid();
     }
 
     /** A real picture, as a phone would upload it. */
@@ -114,6 +120,11 @@ final class T
         self::ok($want === $got, $what . ' — wanted ' . var_export($want, true) . ', got ' . var_export($got, true));
     }
 
+    public static function app(): App
+    {
+        return self::boot();
+    }
+
     public static function lib(): \Library\Library
     {
         return self::boot()->lib();
@@ -135,6 +146,22 @@ function sign_in(string $phone, string $pin): Response
 {
     T::$session = [];
     return T::req('POST', '/login', ['phone' => $phone, 'pin' => $pin]);
+}
+
+function member_sign_in(string $login, string $pin): Response
+{
+    T::$session = [];
+    return T::req('POST', '/login', ['as' => 'member', 'phone' => $login, 'pin' => $pin]);
+}
+
+/** A library with an admin, one member with a PIN (Meena, 1234) and one book. @return array{0: int, 1: int} */
+function member_library(): array
+{
+    setup_library();
+    $lib = T::lib();
+    $m = $lib->saveMember(['name' => 'Meena Kumari', 'phone' => '9840011111', 'pin' => '1234']);
+    $b = $lib->saveBook(['title' => 'Ponniyin Selvan', 'author' => 'Kalki']);
+    return [$m, $b];
 }
 
 $tests = [];
@@ -474,7 +501,7 @@ $tests['people join online and get a card straight away'] = function () {
     T::ok(str_contains($r->body, 'Join the library') && str_contains($r->body, 'Sivakasi Public Library'), 'shows the library');
     T::ok(str_contains(T::req('GET', '/login')->body, 'href="/join"'), 'sign-in page links to it');
 
-    $r = T::req('POST', '/join', ['name' => 'Lakshmi Narayanan', 'phone' => '98940 11111']);
+    $r = T::req('POST', '/join', ['name' => 'Lakshmi Narayanan', 'phone' => '98940 11111', 'pin' => '4321', 'pin_confirm' => '4321']);
     T::eq('/join?done=1', $r->headers['Location'] ?? '', 'joined');
     $m = T::db()->one("SELECT * FROM members WHERE name = 'Lakshmi Narayanan'");
     T::eq('active', $m['status'], 'approved automatically');
@@ -483,16 +510,23 @@ $tests['people join online and get a card straight away'] = function () {
     T::ok($m['valid_till'] > date('Y-m-d'), 'card valid');
     $r = T::req('GET', '/join?done=1');
     T::ok(str_contains($r->body, 'Welcome, Lakshmi Narayanan') && str_contains($r->body, (string) $m['card_no']), 'card number shown');
+    T::ok(password_verify('4321', (string) $m['pin_hash']), 'the PIN they chose is kept, hashed');
+    T::ok(str_contains($r->body, 'Open my library'), 'they are signed in to their member pages');
+    T::eq(200, T::req('GET', '/me')->status, 'and can open them');
+    $r = T::req('POST', '/join', ['name' => 'No Pin', 'phone' => '9894066666']);
+    T::ok(str_contains($r->body, 'choose a PIN'), 'a PIN is needed');
+    $r = T::req('POST', '/join', ['name' => 'Two Pins', 'phone' => '9894066667', 'pin' => '1111', 'pin_confirm' => '2222']);
+    T::ok(str_contains($r->body, 'two PINs are different'), 'PIN typed twice the same');
     T::eq(0, (int) T::db()->value('SELECT COUNT(*) FROM sms_outbox'), 'no SMS sent from the public page');
     T::eq(303, T::req('GET', '/members')->status, 'the public still cannot see members');
 
-    $r = T::req('POST', '/join', ['name' => 'Someone Else', 'phone' => '+91 98940 11111']);
+    $r = T::req('POST', '/join', ['name' => 'Someone Else', 'phone' => '+91 98940 11111', 'pin' => '4321', 'pin_confirm' => '4321']);
     T::ok(str_contains($r->body, 'already registered'), 'same phone twice is refused');
-    $r = T::req('POST', '/join', ['name' => 'A', 'phone' => '9894022222']);
+    $r = T::req('POST', '/join', ['name' => 'A', 'phone' => '9894022222', 'pin' => '4321', 'pin_confirm' => '4321']);
     T::ok(str_contains($r->body, 'full name'), 'name needed');
-    $r = T::req('POST', '/join', ['name' => 'Short Phone', 'phone' => '12345']);
+    $r = T::req('POST', '/join', ['name' => 'Short Phone', 'phone' => '12345', 'pin' => '4321', 'pin_confirm' => '4321']);
     T::ok(str_contains($r->body, '10 digits'), 'phone checked');
-    $r = T::req('POST', '/join', ['name' => 'Bot', 'phone' => '9894033333', 'website' => 'http://spam.example']);
+    $r = T::req('POST', '/join', ['name' => 'Bot', 'phone' => '9894033333', 'website' => 'http://spam.example', 'pin' => '4321', 'pin_confirm' => '4321']);
     T::eq(0, (int) T::db()->value("SELECT COUNT(*) FROM members WHERE name = 'Bot'"), 'hidden field catches bots');
     $r = T::req('POST', '/join', ['_token' => 'x', 'name' => 'No Token', 'phone' => '9894044444']);
     T::eq(0, (int) T::db()->value("SELECT COUNT(*) FROM members WHERE name = 'No Token'"), 'security token needed');
@@ -501,7 +535,7 @@ $tests['people join online and get a card straight away'] = function () {
     T::db()->run('DELETE FROM signups');
     $_SERVER['REMOTE_ADDR'] = '203.0.113.9';
     for ($i = 0; $i < 4; $i++) {
-        $last = T::req('POST', '/join', ['name' => "Flood $i", 'phone' => '97000000' . $i . '0']);
+        $last = T::req('POST', '/join', ['name' => "Flood $i", 'phone' => '97000000' . $i . '0', 'pin' => '4321', 'pin_confirm' => '4321']);
     }
     T::eq(3, (int) T::db()->value("SELECT COUNT(*) FROM members WHERE name LIKE 'Flood%'"), 'three per hour from one address');
     T::ok(str_contains($last->body, 'Too many sign-ups'), 'then asked to wait');
@@ -518,7 +552,7 @@ $tests['people join online and get a card straight away'] = function () {
     T::$session = [];
     T::ok(str_contains(T::req('GET', '/join')->body, 'Online sign-up is closed'), 'closed page');
     T::ok(!str_contains(T::req('GET', '/login')->body, 'href="/join"'), 'no link when closed');
-    T::eq(403, T::req('POST', '/join', ['name' => 'Late Comer', 'phone' => '9894055555'])->status, 'closed for posts too');
+    T::eq(403, T::req('POST', '/join', ['name' => 'Late Comer', 'phone' => '9894055555', 'pin' => '4321', 'pin_confirm' => '4321'])->status, 'closed for posts too');
     T::eq(0, (int) T::db()->value("SELECT COUNT(*) FROM members WHERE name = 'Late Comer'"), 'nobody added');
 };
 
@@ -570,18 +604,404 @@ $tests['an older database is upgraded in place'] = function () {
     $pdo->exec("INSERT INTO settings VALUES ('schema_version', '1'), ('set_up', '1')");
     $pdo->exec("CREATE TABLE members (id INTEGER PRIMARY KEY AUTOINCREMENT, card_no VARCHAR(20) NOT NULL UNIQUE, name TEXT NOT NULL, phone VARCHAR(20) NOT NULL, valid_till TEXT NOT NULL, blocked INTEGER NOT NULL DEFAULT 0, note TEXT, created_at TEXT NOT NULL)");
     $pdo->exec("CREATE TABLE books (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, author TEXT NOT NULL DEFAULT '', shelf VARCHAR(64) NOT NULL DEFAULT '', barcode VARCHAR(64) NULL UNIQUE, isbn VARCHAR(20) NULL, note TEXT, created_at TEXT NOT NULL)");
+    $pdo->exec("CREATE TABLE loans (id INTEGER PRIMARY KEY AUTOINCREMENT, book_id INTEGER NOT NULL, member_id INTEGER NOT NULL, lent_at TEXT NOT NULL, due_on TEXT NOT NULL, returned_at TEXT NULL, extended INTEGER NOT NULL DEFAULT 0, lent_by INTEGER NULL, returned_by INTEGER NULL)");
     $pdo->exec("INSERT INTO members (card_no, name, phone, valid_till, created_at) VALUES ('0001', 'Old Member', '+919840000001', '2099-01-01', '2026-01-01 10:00:00')");
     $pdo->exec("INSERT INTO books (title, created_at) VALUES ('Old Book', '2026-01-01 10:00:00')");
+    $pdo->exec("INSERT INTO loans (book_id, member_id, lent_at, due_on) VALUES (1, 1, '2026-01-01 10:00:00', '2099-01-08')");
     unset($pdo);
     T::boot();
-    T::eq('2', (string) T::db()->value("SELECT value FROM settings WHERE name = 'schema_version'"), 'upgraded to version 2');
+    T::eq('3', (string) T::db()->value("SELECT value FROM settings WHERE name = 'schema_version'"), 'upgraded to version 3');
+    T::eq(null, T::db()->value("SELECT pin_hash FROM members WHERE name = 'Old Member'"), 'existing members have no member PIN yet');
+    T::eq(0, (int) T::db()->value('SELECT online_extended FROM loans'), 'existing loans were not extended online');
+    T::eq(0, (int) T::db()->value('SELECT COUNT(*) FROM holds') + (int) T::db()->value('SELECT COUNT(*) FROM notices'), 'holds and messages ready');
     $m = T::db()->one("SELECT * FROM members WHERE name = 'Old Member'");
     T::eq('active', $m['status'], 'existing members stay active');
     T::eq(0, (int) $m['joined_online'], 'and were added at the desk');
     T::eq(null, T::db()->value("SELECT cover FROM books WHERE title = 'Old Book'"), 'existing books have no picture yet');
     T::eq(0, (int) T::db()->value('SELECT COUNT(*) FROM signups'), 'sign-up log ready');
     T::boot();
-    T::eq('2', (string) T::db()->value("SELECT value FROM settings WHERE name = 'schema_version'"), 'running again changes nothing');
+    T::eq('3', (string) T::db()->value("SELECT value FROM settings WHERE name = 'schema_version'"), 'running again changes nothing');
+};
+
+$tests['members sign in with phone or card number and their PIN'] = function () {
+    [$m] = member_library();
+    $card = (string) T::db()->value('SELECT card_no FROM members WHERE id = ?', [$m]);
+    T::$session = [];
+    $r = T::req('GET', '/me');
+    T::eq('/login?as=member', $r->headers['Location'] ?? '', 'member pages ask members to sign in');
+    T::eq('/login?as=member&next=%2Fme%2Fcard', T::req('GET', '/me/card')->headers['Location'] ?? '', 'and come back to the page they wanted');
+    T::ok(str_contains(T::req('GET', '/login?as=member')->body, 'Phone or library card number'), 'member sign-in form');
+
+    $r = member_sign_in('98400 11111', '1234');
+    T::eq('/me', $r->headers['Location'] ?? '', 'signed in with phone');
+    T::ok(!isset(T::$session['staff_id']), 'not as staff');
+    $page = T::req('GET', '/me')->body;
+    T::ok(str_contains($page, 'Meena') && str_contains($page, 'Books with you'), 'my books page');
+    T::eq('/me', T::req('GET', '/login')->headers['Location'] ?? '', 'sign-in page sends a signed-in member home');
+
+    // Members cannot use staff pages or actions.
+    T::eq('/me', T::req('GET', '/members')->headers['Location'] ?? '', 'staff pages send members home');
+    T::eq('/me', T::req('GET', '/')->headers['Location'] ?? '', 'staff home too');
+    $j = T::json('/members', ['name' => 'Sneaky', 'phone' => '9840099999']);
+    T::eq(403, $j['status'], 'staff actions refused');
+    T::eq(0, (int) T::db()->value("SELECT COUNT(*) FROM members WHERE name = 'Sneaky'"), 'nothing changed');
+
+    $r = member_sign_in($card, '1234');
+    T::eq('/me', $r->headers['Location'] ?? '', 'signed in with card number');
+    $r = member_sign_in((string) (int) $card, '1234');
+    T::eq('/me', $r->headers['Location'] ?? '', 'card number without the leading zeros works too');
+    $r = member_sign_in('9840011111', '1234');
+    T::req('POST', '/logout');
+    T::ok(!isset(T::$session['member_id']), 'signed out');
+
+    // Wrong PIN, then locked.
+    for ($i = 0; $i < 4; $i++) {
+        $r = member_sign_in('9840011111', '9999');
+        T::ok(str_contains($r->body, 'do not match'), "wrong PIN $i");
+    }
+    $r = member_sign_in('9840011111', '9999');
+    T::ok(str_contains($r->body, 'Too many wrong PINs'), 'locked after five tries');
+    $r = member_sign_in('9840011111', '1234');
+    T::ok(str_contains($r->body, 'Too many wrong PINs'), 'even the right PIN waits');
+
+    // Staff reset the PIN at the desk, which unlocks the account.
+    sign_in('9876543210', '2468');
+    $r = T::req('POST', "/members/$m/pin", ['pin' => '5678', 'pin_confirm' => '5678']);
+    T::eq(303, $r->status, 'staff set a new PIN');
+    T::ok(str_contains((string) (T::$session['flash']['text'] ?? ''), 'New PIN set'), 'and are told');
+    $r = member_sign_in('9840011111', '5678');
+    T::eq('/me', $r->headers['Location'] ?? '', 'the new PIN works and the lock is gone');
+    $r = member_sign_in('9840011111', '1234');
+    T::ok(str_contains($r->body, 'do not match'), 'the old PIN does not');
+    sign_in('9876543210', '2468');
+    $j = T::json("/members/$m/pin", ['pin' => '12', 'pin_confirm' => '12']);
+    T::eq(422, $j['status'], 'PIN too short');
+    $j = T::json("/members/$m/pin", ['pin' => '1234', 'pin_confirm' => '4321']);
+    T::ok(str_contains($j['message'] ?? '', 'different'), 'PIN typed twice');
+
+    // A member from before member sign-in has no PIN yet.
+    $old = T::lib()->saveMember(['name' => 'Old Timer', 'phone' => '9840022222']);
+    $r = member_sign_in('9840022222', '1111');
+    T::ok(str_contains($r->body, 'sign-in PIN yet'), 'no PIN: told to ask at the desk');
+    T::ok(str_contains(T::req('GET', '/login?as=member')->body, 'Ask at the library desk to set one'), 'the sign-in page says where to get a PIN');
+    sign_in('9876543210', '2468');
+    T::ok(str_contains(T::req('GET', "/members/$old")->body, 'No PIN yet'), 'member page says there is no PIN');
+    T::req('POST', "/members/$old/pin", ['pin' => '2222', 'pin_confirm' => '2222']);
+    T::eq('/me', member_sign_in('9840022222', '2222')->headers['Location'] ?? '', 'after staff set one, they sign in');
+
+    // Two members share a phone (a family): the card number decides.
+    $kid = T::lib()->saveMember(['name' => 'Meena Junior', 'phone' => '9840011111', 'pin' => '4444']);
+    $r = member_sign_in('9840011111', '4444');
+    T::eq('/me', $r->headers['Location'] ?? '', 'shared phone: the PIN picks the member');
+    T::eq($kid, (int) T::$session['member_id'], 'the right one');
+
+    // Staff signing in clears the member, and the other way round.
+    sign_in('9876543210', '2468');
+    T::ok(!isset(T::$session['member_id']) && isset(T::$session['staff_id']), 'one person signed in at a time');
+
+    // A deactivated member can't sign in.
+    T::lib()->setActive($old, false);
+    $r = member_sign_in('9840022222', '2222');
+    T::ok(str_contains($r->body, 'do not match'), 'deactivated member refused');
+
+    // Staff sign-in still works with forms that send no "as".
+    T::eq('/', sign_in('9876543210', '2468')->headers['Location'] ?? '', 'staff sign in as before');
+};
+
+$tests['staff add a member with a PIN and a photo'] = function () {
+    setup_library();
+    $r = T::upload('/members', ['name' => 'Kavya', 'phone' => '9840033333', 'pin' => '2580'], ['photo' => T::photo(900, 1200)]);
+    T::eq(303, $r->status, 'member added');
+    $m = T::db()->one("SELECT * FROM members WHERE name = 'Kavya'");
+    T::ok(password_verify('2580', (string) $m['pin_hash']), 'PIN kept, hashed');
+    T::ok(is_file(T::photos() . '/' . $m['photo']), 'photo stored in the photos folder');
+    $page = T::req('GET', '/members/' . $m['id'])->body;
+    T::ok(str_contains($page, 'src="/members/' . $m['id'] . '/photo?v='), 'profile shows the photo');
+    T::ok(str_contains(T::req('GET', '/members')->body, 'avatar-img'), 'list shows it too');
+    $img = T::req('GET', '/members/' . $m['id'] . '/photo');
+    T::eq(200, $img->status, 'photo served to staff');
+    T::eq('image/jpeg', $img->headers['Content-Type'] ?? '', 'as a picture');
+    $r = T::req('POST', '/members', ['name' => 'Bad Pin', 'phone' => '9840033334', 'pin' => '12']);
+    T::ok(str_contains($r->body, '4 to 6 digits'), 'bad PIN refused');
+    T::ok(!str_contains($r->body, 'value="12"'), 'the PIN is not shown back');
+
+    // Remove it on the edit page.
+    T::req('POST', '/members/' . $m['id'], ['name' => 'Kavya', 'phone' => '9840033333', 'remove_photo' => '1']);
+    T::eq(null, T::db()->value('SELECT photo FROM members WHERE id = ?', [$m['id']]), 'photo removed');
+    T::ok(!is_file(T::photos() . '/' . $m['photo']), 'file gone');
+    T::eq(404, T::req('GET', '/members/' . $m['id'] . '/photo')->status, 'nothing to serve');
+    T::$session = [];
+    T::eq(303, T::req('GET', '/members/' . $m['id'] . '/photo')->status, 'photos are not public');
+};
+
+$tests['members set their own profile picture and PIN'] = function () {
+    [$m] = member_library();
+    member_sign_in('9840011111', '1234');
+    T::ok(str_contains(T::req('GET', '/me/profile')->body, 'Take or choose a picture'), 'profile page');
+    $r = T::upload('/me/photo', [], ['photo' => T::photo(1000, 1000, 'png')]);
+    T::eq('/me/profile', $r->headers['Location'] ?? '', 'saved');
+    $photo = (string) T::db()->value('SELECT photo FROM members WHERE id = ?', [$m]);
+    T::ok($photo !== '' && is_file(T::photos() . '/' . $photo), 'stored');
+    T::ok(str_contains(T::req('GET', '/me/card')->body, 'src="/me/photo?v='), 'shows on the card');
+    T::eq(200, T::req('GET', '/me/photo')->status, 'member sees their own photo');
+    T::eq('/me', T::req('GET', '/members/' . $m . '/photo')->headers['Location'] ?? '', 'but not through staff addresses');
+
+    $bad = tempnam(sys_get_temp_dir(), 'bad');
+    file_put_contents($bad, 'not a picture');
+    $j = T::req('POST', '/me/photo', ['_token' => \Library\Csrf::token()], ['accept' => 'application/json'], ['photo' => ['name' => 'x.jpg', 'type' => 'image/jpeg', 'tmp_name' => $bad, 'error' => 0, 'size' => 13]]);
+    T::ok(str_contains($j->body, 'Please choose a photo'), 'not a picture: refused in plain words');
+    T::eq($photo, (string) T::db()->value('SELECT photo FROM members WHERE id = ?', [$m]), 'old photo kept');
+
+    T::req('POST', '/me/photo', ['remove' => '1']);
+    T::eq(null, T::db()->value('SELECT photo FROM members WHERE id = ?', [$m]), 'removed');
+
+    $j = T::json('/me/pin', ['current_pin' => '0000', 'new_pin' => '7777', 'new_pin_confirm' => '7777']);
+    T::eq(422, $j['status'], 'needs the current PIN');
+    $j = T::json('/me/pin', ['current_pin' => '1234', 'new_pin' => '7777', 'new_pin_confirm' => '7777']);
+    T::ok($j['ok'] ?? false, 'PIN changed');
+    T::eq('/me', member_sign_in('9840011111', '7777')->headers['Location'] ?? '', 'new PIN works');
+};
+
+$tests['digital library card with a barcode'] = function () {
+    [$m] = member_library();
+    $card = (string) T::db()->value('SELECT card_no FROM members WHERE id = ?', [$m]);
+    member_sign_in('9840011111', '1234');
+    $page = T::req('GET', '/me/card')->body;
+    T::ok(str_contains($page, '<svg class="barcode"') && str_contains($page, 'aria-label="Library card number ' . $card . '"'), 'barcode drawn');
+    T::ok(str_contains($page, $card) && str_contains($page, 'Meena Kumari'), 'name and number');
+
+    // Code 128: start C for an even number of digits, checksum, stop.
+    $bits = \Library\Barcode::modules('0001');
+    T::eq('11010011100', substr($bits, 0, 11), 'starts with code C');
+    T::eq('1100011101011', substr($bits, -13), 'ends with the stop pattern');
+    T::eq(11 * 4 + 13, strlen($bits), 'start, two pairs, checksum, stop');
+    T::eq('11010010000', substr(\Library\Barcode::modules('A1'), 0, 11), 'letters use code B');
+
+    // Scanning the card at the desk finds the member.
+    sign_in('9876543210', '2468');
+    T::eq("/members/$m", T::req('GET', '/search?q=' . $card)->headers['Location'] ?? '', 'search by card opens the member');
+    T::eq("/lend?member=$m", T::req('GET', '/lend?mq=' . $card)->headers['Location'] ?? '', 'lend screen picks the member');
+};
+
+$tests['members find books and see what is on the shelf'] = function () {
+    [$m, $b] = member_library();
+    $lib = T::lib();
+    $other = $lib->saveMember(['name' => 'Arjun Secret', 'phone' => '9840044444']);
+    $b2 = $lib->saveBook(['title' => 'Sivagamiyin Sabatham', 'author' => 'Kalki']);
+    $lib->lend($other, $b2, date('Y-m-d', strtotime('+7 days')), null);
+    member_sign_in('9840011111', '1234');
+    $page = T::req('GET', '/me/books?q=Kalki')->body;
+    T::ok(str_contains($page, 'Ponniyin Selvan') && str_contains($page, 'Sivagamiyin Sabatham'), 'search by author');
+    T::ok(str_contains($page, 'On the shelf') && str_contains($page, 'Lent out'), 'shows which are in');
+    T::ok(!str_contains($page, 'Arjun'), 'never who has a book');
+    $page = T::req('GET', '/me/books?filter=free')->body;
+    T::ok(str_contains($page, 'Ponniyin Selvan') && !str_contains($page, 'Sivagamiyin Sabatham'), 'only what is on the shelf');
+    $page = T::req('GET', "/me/books/$b2")->body;
+    T::ok(str_contains($page, 'Hold this book for me') && !str_contains($page, 'Arjun'), 'book page offers a hold, no names');
+    T::ok(str_contains(T::req('GET', "/me/books/$b")->body, 'borrow it at the desk'), 'a book on the shelf: come and borrow it');
+    T::eq(404, T::req('GET', "/books/$b2/cover")->status, 'members reach book covers (this one has none), not a sign-in page');
+    T::eq(404, T::req('GET', '/me/books/99999')->status, 'unknown book');
+};
+
+$tests['members see their loans and add a week online'] = function () {
+    [$m, $b] = member_library();
+    $lib = T::lib();
+    $b2 = $lib->saveBook(['title' => 'Late One']);
+    $loan = $lib->lend($m, $b, date('Y-m-d', strtotime('+3 days')), null);
+    member_sign_in('9840011111', '1234');
+    $page = T::req('GET', '/me')->body;
+    T::ok(str_contains($page, 'Ponniyin Selvan') && str_contains($page, '3 days left'), 'current loan with days left');
+    T::ok(str_contains($page, 'Add 1 week'), 'can add a week');
+
+    $j = T::json("/me/loans/$loan/extend");
+    T::ok($j['ok'] ?? false, 'added a week');
+    T::eq(date('Y-m-d', strtotime('+10 days')), (string) T::db()->value('SELECT due_on FROM loans WHERE id = ?', [$loan]), 'due 7 days later');
+    $j = T::json("/me/loans/$loan/extend");
+    T::ok(str_contains($j['message'] ?? '', 'already added a week'), 'only once by default');
+
+    // The admin allows two.
+    T::eq('1', T::app()->settings()->get('online_extensions'), 'default is one week online');
+    T::app()->settings()->set('online_extensions', '2');
+    member_sign_in('9840011111', '1234');
+    T::ok(T::json("/me/loans/$loan/extend")['ok'] ?? false, 'second week when the rules allow');
+
+    // Not someone else's loan.
+    $other = $lib->saveMember(['name' => 'Other', 'phone' => '9840055555']);
+    $theirs = $lib->lend($other, $b2, date('Y-m-d', strtotime('+3 days')), null);
+    T::ok(str_contains(T::json("/me/loans/$theirs/extend")['message'] ?? '', 'not on your card'), 'only your own books');
+
+    // Not when someone is waiting.
+    $lib->placeHold($other, $b);
+    T::app()->settings()->set('online_extensions', '3');
+    member_sign_in('9840011111', '1234');
+    T::ok(str_contains(T::json("/me/loans/$loan/extend")['message'] ?? '', 'Someone is waiting'), 'held books can\'t be extended');
+    T::ok(!str_contains(T::req('GET', '/me')->body, 'Add 1 week'), 'no button then');
+
+    // Not a late book, not with the rule off.
+    T::db()->run("UPDATE holds SET status = 'cancelled'");
+    T::db()->run('UPDATE loans SET due_on = ? WHERE id = ?', [date('Y-m-d', strtotime('-2 days')), $loan]);
+    T::ok(str_contains(T::json("/me/loans/$loan/extend")['message'] ?? '', 'late'), 'late books go to the desk');
+    T::db()->run('UPDATE loans SET due_on = ? WHERE id = ?', [date('Y-m-d', strtotime('+2 days')), $loan]);
+    T::app()->settings()->set('online_extensions', '0');
+    T::ok(str_contains(T::json("/me/loans/$loan/extend")['message'] ?? '', 'at the desk only'), 'the rule can switch it off');
+
+    // History.
+    T::app()->settings()->set('online_extensions', '1');
+    $lib->returnLoan($loan, null);
+    $page = T::req('GET', '/me/history')->body;
+    T::ok(str_contains($page, 'Ponniyin Selvan') && str_contains($page, 'Returned'), 'past loans');
+    T::ok(str_contains(T::req('GET', '/me')->body, 'Books I have read'), 'linked from home');
+};
+
+$tests['members ask for a card renewal'] = function () {
+    [$m] = member_library();
+    member_sign_in('9840011111', '1234');
+    T::ok(str_contains(T::req('GET', '/me/card')->body, 'You can ask for a renewal here from'), 'too early to ask');
+    T::ok(str_contains(T::json('/me/card/renew')['message'] ?? '', 'You can ask to renew it from'), 'refused when the card has long to go');
+    T::db()->run('UPDATE members SET valid_till = ? WHERE id = ?', [date('Y-m-d', strtotime('+10 days')), $m]);
+    T::ok(str_contains(T::req('GET', '/me')->body, 'Your card runs out on'), 'home warns the card is running out');
+    $page = T::req('GET', '/me/card')->body;
+    T::ok(str_contains($page, 'Ask the library to renew my card'), 'button shows');
+    T::ok(T::json('/me/card/renew')['ok'] ?? false, 'asked');
+    T::ok(str_contains(T::req('GET', '/me/card')->body, 'You asked the library to renew'), 'shown as asked');
+    T::ok(str_contains(T::json('/me/card/renew')['message'] ?? '', 'already'), 'once is enough');
+
+    sign_in('9876543210', '2468');
+    T::ok(str_contains(T::req('GET', '/')->body, '1 member asked to renew'), 'staff home shows the request');
+    T::ok(str_contains(T::req('GET', '/members?filter=renew')->body, 'Meena Kumari'), 'Asked to renew list');
+    T::ok(str_contains(T::req('GET', "/members/$m")->body, 'asked in the app to renew'), 'member page says so');
+    T::req('POST', "/members/$m/renew");
+    T::eq(null, T::db()->value('SELECT renew_requested_at FROM members WHERE id = ?', [$m]), 'request cleared by renewing');
+    T::ok(!str_contains(T::req('GET', '/')->body, 'asked to renew'), 'gone from home');
+
+    member_sign_in('9840011111', '1234');
+    $page = T::req('GET', '/me')->body;
+    T::ok(str_contains($page, 'renewed'), 'member gets a message');
+    T::eq(0, T::lib()->unreadNotices($m), 'read once seen on home');
+    T::ok(str_contains(T::req('GET', '/me/messages')->body, 'renewed'), 'kept in messages');
+};
+
+$tests['holds: wait in line, kept at the desk, then lent'] = function () {
+    [$a, $b] = member_library();
+    $lib = T::lib();
+    $bob = $lib->saveMember(['name' => 'Bala', 'phone' => '9840066666', 'pin' => '1111']);
+    $cat = $lib->saveMember(['name' => 'Chitra', 'phone' => '9840077777', 'pin' => '2222']);
+    $dev = $lib->saveMember(['name' => 'Dev', 'phone' => '9840088888']);
+
+    member_sign_in('9840011111', '1234');
+    T::ok(str_contains(T::json("/me/books/$b/hold")['message'] ?? '', 'on the shelf'), 'no hold on a book on the shelf');
+    $loan = $lib->lend($dev, $b, date('Y-m-d', strtotime('+7 days')), null);
+
+    T::ok(str_contains(T::json("/me/books/$b/hold")['message'] ?? '', 'next in line'), 'Meena holds it, first');
+    T::ok(str_contains(T::json("/me/books/$b/hold")['message'] ?? '', 'already'), 'not twice');
+    member_sign_in('9840066666', '1111');
+    T::ok(str_contains(T::json("/me/books/$b/hold")['message'] ?? '', 'number 2'), 'Bala second');
+    T::ok(str_contains(T::req('GET', '/me')->body, 'Number 2 in line'), 'Bala sees his place');
+    member_sign_in('9840077777', '2222');
+    T::json("/me/books/$b/hold");
+
+    // Limit per member.
+    T::app()->settings()->set('holds_per_member', '1');
+    $b3 = $lib->saveBook(['title' => 'Another']);
+    $lib->lend($dev, $b3, date('Y-m-d', strtotime('+7 days')), null);
+    member_sign_in('9840077777', '2222');
+    T::ok(str_contains(T::json("/me/books/$b3/hold")['message'] ?? '', 'up to 1 book'), 'holds per member');
+
+    // Staff see the queue.
+    sign_in('9876543210', '2468');
+    $page = T::req('GET', "/books/$b")->body;
+    T::ok(str_contains($page, 'Meena Kumari') && str_contains($page, 'Bala') && str_contains($page, 'Chitra'), 'staff see who is waiting');
+
+    // Back: kept for Meena, she gets a message, nobody else can borrow it.
+    $j = T::json("/loans/$loan/return");
+    T::ok(str_contains($j['message'] ?? '', 'Keep it at the desk for Meena Kumari'), 'desk told who it is for');
+    T::eq('held', \Library\Library::bookStatus($lib->book($b))['key'], 'shows as kept');
+    T::ok(str_contains(T::req('GET', '/')->body, '1 book to keep at the desk'), 'staff home counts it');
+    T::ok(str_contains(T::req('GET', '/books?filter=held')->body, 'Ponniyin Selvan'), 'Kept for holds list');
+    $j = T::json('/lend', ['member_id' => $bob, 'book_id' => $b, 'due' => '14']);
+    T::eq(422, $j['status'], 'someone else cannot borrow it');
+    T::ok(str_contains($j['message'] ?? '', 'kept for Meena Kumari'), 'with the reason');
+    T::ok(str_contains(T::req('GET', "/books/$b")->body, 'Lend it to Meena'), 'book page offers to lend it to her');
+
+    member_sign_in('9840011111', '1234');
+    $page = T::req('GET', '/me')->body;
+    T::ok(str_contains($page, 'is back') && str_contains($page, 'Ready at the desk'), 'Meena gets a message and sees it ready');
+    T::ok(str_contains(T::req('GET', "/me/books/$b")->body, 'ready for you at the desk'), 'on the book too');
+    member_sign_in('9840066666', '1111');
+    T::ok(str_contains(T::req('GET', "/me/books/$b")->body, 'On hold for someone'), 'others see it is held, not by whom');
+    T::ok(!str_contains(T::req('GET', "/me/books/$b")->body, 'Meena'), 'no names');
+
+    // Meena collects it: lent to her, hold done.
+    sign_in('9876543210', '2468');
+    $j = T::json('/lend', ['member_id' => $a, 'book_id' => $b, 'due' => '14']);
+    T::ok($j['ok'] ?? false, 'lent to Meena');
+    T::eq('collected', (string) T::db()->value('SELECT status FROM holds WHERE member_id = ? AND book_id = ?', [$a, $b]), 'hold collected');
+
+    // Undo puts the hold back.
+    $loan2 = (int) T::db()->value('SELECT id FROM loans WHERE member_id = ? AND returned_at IS NULL', [$a]);
+    T::req('POST', "/loans/$loan2/undo");
+    T::eq('ready', (string) T::db()->value('SELECT status FROM holds WHERE member_id = ? AND book_id = ?', [$a, $b]), 'undo keeps it for her again');
+    $loan2 = T::lib()->lend($a, $b, date('Y-m-d', strtotime('+7 days')), null);
+
+    // Returned again: Bala is next. He doesn't come in time; Chitra gets it.
+    T::lib()->returnLoan($loan2, null);
+    T::eq($bob, (int) T::lib()->book($b)['hold_member_id'], 'next in line');
+    T::db()->run("UPDATE holds SET keep_till = ? WHERE status = 'ready'", [date('Y-m-d', strtotime('-1 day'))]);
+    sign_in('9876543210', '2468');
+    T::req('GET', '/');
+    T::eq($cat, (int) T::lib()->book($b)['hold_member_id'], 'kept too long: goes to the next person');
+    T::ok(str_contains((string) T::db()->value('SELECT body FROM notices WHERE member_id = ? ORDER BY id DESC', [$bob]), 'not collected in time'), 'Bala is told');
+
+    // Chitra cancels: the book goes back on the shelf.
+    member_sign_in('9840077777', '2222');
+    $hold = (int) T::db()->value("SELECT id FROM holds WHERE member_id = ? AND status = 'ready'", [$cat]);
+    T::eq(422, T::json('/me/holds/999/cancel')['status'], 'unknown hold');
+    member_sign_in('9840066666', '1111');
+    T::eq(422, T::json("/me/holds/$hold/cancel")['status'], 'not someone else\'s hold');
+    member_sign_in('9840077777', '2222');
+    T::ok(T::json("/me/holds/$hold/cancel")['ok'] ?? false, 'Chitra cancels');
+    T::eq('shelf', \Library\Library::bookStatus(T::lib()->book($b))['key'], 'back on the shelf');
+
+    // Staff cancel a hold: the member is told.
+    $l3 = T::lib()->lend($dev, $b, date('Y-m-d', strtotime('+7 days')), null);
+    T::lib()->placeHold($bob, $b);
+    $h = (int) T::db()->value("SELECT id FROM holds WHERE member_id = ? AND status = 'waiting'", [$bob]);
+    sign_in('9876543210', '2468');
+    T::ok(T::json("/holds/$h/cancel")['ok'] ?? false, 'staff cancel');
+    T::ok(str_contains((string) T::db()->value('SELECT body FROM notices WHERE member_id = ? ORDER BY id DESC', [$bob]), 'cancelled your hold'), 'member told');
+
+    // Expired or blocked members can't hold.
+    T::db()->run('UPDATE members SET valid_till = ? WHERE id = ?', [date('Y-m-d', strtotime('-1 day')), $bob]);
+    member_sign_in('9840066666', '1111');
+    T::ok(str_contains(T::json("/me/books/$b/hold")['message'] ?? '', 'ran out'), 'expired card');
+
+    // Deactivating a member ends their holds.
+    T::lib()->placeHold($a, $b);
+    T::lib()->setActive($a, false);
+    T::eq(0, (int) T::db()->value("SELECT COUNT(*) FROM holds WHERE member_id = ? AND status IN ('waiting', 'ready')", [$a]), 'deactivated: holds end');
+};
+
+$tests['member pages render for phones and desktops'] = function () {
+    [$m, $b] = member_library();
+    $lib = T::lib();
+    $other = $lib->saveMember(['name' => 'Other <b>', 'phone' => '9840099990']);
+    $b2 = $lib->saveBook(['title' => 'Book & "Quotes"', 'author' => "O'Brien"]);
+    $lib->lend($m, $b, date('Y-m-d', strtotime('+2 days')), null);
+    $lib->lend($other, $b2, date('Y-m-d', strtotime('+7 days')), null);
+    $lib->placeHold($m, $b2);
+    $lib->notify($m, 'Hello <script>');
+    member_sign_in('9840011111', '1234');
+    $pages = ['/me', '/me/history', '/me/books', '/me/books?q=book', '/me/books?filter=free', '/me/books?page=2', "/me/books/$b", "/me/books/$b2", '/me/card', '/me/messages', '/me/profile'];
+    foreach ($pages as $p) {
+        $r = T::req('GET', $p);
+        T::eq(200, $r->status, "GET $p");
+        T::ok(!str_contains($r->body, '<script>') || str_contains($r->body, '<script src='), "$p escapes text");
+        T::ok(!preg_match('/<script>(?!<)/', $r->body), "$p has no inline scripts");
+        T::ok(!preg_match('/\sstyle="/', $r->body), "$p has no inline styles");
+        T::ok(!str_contains($r->body, 'Warning:') && !str_contains($r->body, 'Notice:'), "$p has no PHP warnings");
+        T::ok(str_contains($r->body, 'href="/me/card"') && !str_contains($r->body, 'href="/settings"'), "$p has member tabs, not staff tabs");
+        T::ok(!str_contains($r->body, 'Other &lt;b&gt;'), "$p never names other members");
+    }
 };
 
 $tests['every screen renders for phones and desktops'] = function () {
@@ -591,7 +1011,7 @@ $tests['every screen renders for phones and desktops'] = function () {
     $b = $lib->saveBook(['title' => 'Book & "Quotes"', 'author' => "O'Brien"]);
     $lib->lend($m, $b, date('Y-m-d', strtotime('+7 days')), null);
     $pages = ['/', '/books', '/books?filter=shelf', '/books?filter=lent', '/books?filter=late', '/books?filter=out', '/books/new', "/books/$b", "/books/$b/edit",
-        '/members', '/members?filter=books', '/members?filter=late', '/members?filter=blocked', '/members?filter=expiring', '/members/new', "/members/$m", "/members/$m/edit", '/members?filter=online', '/members?filter=inactive', '/join',
+        '/members', '/members?filter=books', '/members?filter=late', '/members?filter=blocked', '/members?filter=expiring', '/members/new', "/members/$m", "/members/$m/edit", '/members?filter=online', '/members?filter=inactive', '/members?filter=renew', '/books?filter=held', '/join',
         '/lend', "/lend?member=$m", "/lend?book=$b", '/search?q=book', '/late', '/how-it-works', '/settings', '/settings/staff/new', '/nope'];
     foreach ($pages as $p) {
         $r = T::req('GET', $p);

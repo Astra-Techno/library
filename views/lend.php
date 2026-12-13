@@ -11,7 +11,8 @@ if ($loanDays !== 7) {
 }
 $selected = $due !== '' ? $due : (string) $loanDays;
 $bookStatus = $book ? \Library\Library::bookStatus($book) : null;
-$ready = $member && !$memberProblem && $book && empty($book['loan_id']);
+$heldForOther = static fn (array $b): bool => !empty($b['hold_id']) && (int) $b['hold_member_id'] !== (int) ($member['id'] ?? 0);
+$ready = $member && !$memberProblem && $book && empty($book['loan_id']) && !$heldForOther($book);
 ?>
 <?= partial('partials/head', ['h1' => 'Lend a book', 'eyebrow' => 'Three steps', 'backLink' => [$back ?: url('/'), 'Cancel']]) ?>
 
@@ -23,7 +24,7 @@ $ready = $member && !$memberProblem && $book && empty($book['loan_id']);
     <h2 class="step-title" id="s1"><span class="step-no">1</span>Who is borrowing?</h2>
     <?php if ($member): ?>
       <div class="picked">
-        <span class="avatar tone-<?= e(avatar_tone((string) $member['name'])) ?>" aria-hidden="true"><?= e(initials((string) $member['name'])) ?></span>
+        <?= partial('partials/avatar', ['m' => $member]) ?>
         <span class="row-main">
           <span class="row-title"><?= e($member['name']) ?></span>
           <span class="row-sub">Card <?= e($member['card_no']) ?> · <?= $memberProblem ? e($lib->memberSummary($member)) : 'can borrow ' . $lib->canStillTake($member) . ' more' ?></span>
@@ -38,6 +39,7 @@ $ready = $member && !$memberProblem && $book && empty($book['loan_id']);
         <label class="search">
           <?= icon('search', 20) ?><span class="sr">Member name, phone or card number</span>
           <input type="search" name="mq" value="<?= e($mq) ?>" placeholder="Member name, phone or card number" autocomplete="off" enterkeyhint="search"<?= $mq === '' ? ' autofocus' : '' ?>>
+          <button type="button" class="scan-btn" data-scan aria-label="Scan the member's card" hidden><?= icon('scan', 20) ?></button>
         </label>
         <button class="btn btn-dark" type="submit">Find</button>
       </form>
@@ -67,7 +69,8 @@ $ready = $member && !$memberProblem && $book && empty($book['loan_id']);
         </span>
         <a class="link" href="<?= e(url('/lend', ['member' => $member['id'] ?? null, 'back' => $back ?: null])) ?>">Change</a>
       </div>
-      <?php if (!empty($book['loan_id'])): ?><p class="alert">This book is with <?= e($book['member_name']) ?> until <?= e(nice_date((string) $book['due_on'])) ?>. Pick another copy, or mark it returned first.</p><?php endif; ?>
+      <?php if (!empty($book['loan_id'])): ?><p class="alert">This book is with <?= e($book['member_name']) ?> until <?= e(nice_date((string) $book['due_on'])) ?>. Pick another copy, or mark it returned first.</p>
+      <?php elseif ($heldForOther($book)): ?><p class="alert">This book is kept for <?= e($book['hold_member_name']) ?>, who has it on hold until <?= e(nice_date((string) $book['hold_keep_till'])) ?>. <a href="<?= e(url('/lend', ['member' => $book['hold_member_id'], 'book' => $book['id'], 'back' => $back ?: null])) ?>">Lend it to them</a>, or cancel the hold on the book's page.</p><?php endif; ?>
     <?php else: ?>
       <form class="searchbar" method="get" action="<?= e(url('/lend')) ?>" role="search">
         <?php if ($member): ?><input type="hidden" name="member" value="<?= (int) $member['id'] ?>"><?php endif; ?>
@@ -82,12 +85,12 @@ $ready = $member && !$memberProblem && $book && empty($book['loan_id']);
       <?php if ($bq !== ''): ?>
         <?php if ($bookHits): ?>
         <ul class="list">
-          <?php foreach ($bookHits as $b): $s = \Library\Library::bookStatus($b); $free = $s['key'] === 'shelf'; ?>
+          <?php foreach ($bookHits as $b): $s = \Library\Library::bookStatus($b); $free = empty($b['loan_id']) && !$heldForOther($b); ?>
           <li>
             <?php if ($free): ?><a class="row" href="<?= e($keep(['book' => $b['id'], 'bq' => null])) ?>"><?php else: ?><div class="row is-disabled"><?php endif; ?>
               <span class="row-main">
                 <span class="row-title"><?= e($b['title']) ?></span>
-                <span class="row-sub"><?= e($b['author'] ?: 'Unknown author') ?><?= $free ? '' : ' · with ' . e($b['member_name']) ?></span>
+                <span class="row-sub"><?= e($b['author'] ?: 'Unknown author') ?><?= $free ? '' : (!empty($b['loan_id']) ? ' · with ' . e($b['member_name']) : ' · on hold') ?></span>
               </span>
               <span class="badge is-<?= e($s['key']) ?>"><?= e($s['label']) ?></span>
             <?php if ($free): ?></a><?php else: ?></div><?php endif; ?>

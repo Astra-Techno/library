@@ -9,6 +9,7 @@ use Library\Controllers\BookController;
 use Library\Controllers\HomeController;
 use Library\Controllers\JoinController;
 use Library\Controllers\LendController;
+use Library\Controllers\MeController;
 use Library\Controllers\MemberController;
 use Library\Controllers\SettingsController;
 
@@ -22,6 +23,7 @@ final class App
     private Auth $auth;
     private Sms $sms;
     private Covers $covers;
+    private Covers $photos;
     private Library $lib;
     private Router $router;
 
@@ -35,8 +37,9 @@ final class App
         $this->settings = new Settings($this->db);
         $this->auth = new Auth($this->db);
         $this->sms = new Sms($this->db, (array) ($config['sms'] ?? []));
-        $this->covers = new Covers(self::coversDir($config), $config['cover_download'] ?? null);
-        $this->lib = new Library($this->db, $this->settings, $this->sms, $this->covers);
+        $this->covers = new Covers(self::storeDir($config, 'covers_path', 'covers'), $config['cover_download'] ?? null);
+        $this->photos = new Covers(self::storeDir($config, 'photos_path', 'photos'), null, 'a photo of a face');
+        $this->lib = new Library($this->db, $this->settings, $this->sms, $this->covers, $this->photos);
         $this->router = new Router();
         $this->routes();
     }
@@ -52,25 +55,31 @@ final class App
     public function sms(): Sms { return $this->sms; }
     public function lib(): Library { return $this->lib; }
     public function covers(): Covers { return $this->covers; }
+    /** Members' profile pictures, stored the same way as book covers, in their own folder. */
+    public function photos(): Covers { return $this->photos; }
     public function basePath(): string { return $this->basePath; }
     public function debug(): bool { return (bool) ($this->config['debug'] ?? false); }
 
     /**
-     * Cover pictures go in 'covers_path' from config.php, or else in a "covers"
-     * folder next to the SQLite file, so a disk that keeps the database keeps them too.
+     * Pictures go in the folder set in config.php ('covers_path', 'photos_path'),
+     * or else in a folder next to the SQLite file, so a disk that keeps the
+     * database keeps them too. Profile photos sit beside book covers.
      *
      * @param array<string, mixed> $config
      */
-    private static function coversDir(array $config): string
+    private static function storeDir(array $config, string $key, string $folder): string
     {
-        if (!empty($config['covers_path'])) {
-            return rtrim((string) $config['covers_path'], '/');
+        if (!empty($config[$key])) {
+            return rtrim((string) $config[$key], '/');
+        }
+        if ($folder !== 'covers' && !empty($config['covers_path'])) {
+            return dirname(rtrim((string) $config['covers_path'], '/')) . '/' . $folder;
         }
         $db = (array) ($config['db'] ?? []);
         if (($db['driver'] ?? 'sqlite') === 'sqlite' && !empty($db['path']) && $db['path'] !== ':memory:') {
-            return dirname((string) $db['path']) . '/covers';
+            return dirname((string) $db['path']) . '/' . $folder;
         }
-        return APP_ROOT . '/storage/covers';
+        return APP_ROOT . '/storage/' . $folder;
     }
 
     private function routes(): void
@@ -83,6 +92,7 @@ final class App
         $lend = new LendController($this);
         $set = new SettingsController($this);
         $join = new JoinController($this);
+        $mine = new MeController($this);
 
         $r->get('/setup', [$auth, 'setupForm']);
         $r->post('/setup', [$auth, 'setup']);
@@ -119,6 +129,9 @@ final class App
         $r->post('/members/{id}/deactivate', [$members, 'deactivate']);
         $r->post('/members/{id}/activate', [$members, 'activate']);
         $r->post('/members/{id}/delete', [$members, 'destroy']);
+        $r->post('/members/{id}/pin', [$members, 'setPin']);
+        $r->get('/members/{id}/photo', [$members, 'photo']);
+        $r->post('/holds/{id}/cancel', [$books, 'cancelHold']);
 
         $r->get('/lend', [$lend, 'form']);
         $r->post('/lend', [$lend, 'store']);
@@ -126,6 +139,22 @@ final class App
         $r->post('/loans/{id}/extend', [$lend, 'extend']);
         $r->post('/loans/{id}/undo', [$lend, 'undo']);
         $r->post('/loans/{id}/remind', [$lend, 'remind']);
+
+        // The member's own pages, on their phone.
+        $r->get('/me', [$mine, 'home']);
+        $r->get('/me/history', [$mine, 'history']);
+        $r->get('/me/books', [$mine, 'books']);
+        $r->get('/me/books/{id}', [$mine, 'book']);
+        $r->post('/me/books/{id}/hold', [$mine, 'hold']);
+        $r->post('/me/holds/{id}/cancel', [$mine, 'cancelHold']);
+        $r->post('/me/loans/{id}/extend', [$mine, 'extend']);
+        $r->get('/me/card', [$mine, 'card']);
+        $r->post('/me/card/renew', [$mine, 'askRenew']);
+        $r->get('/me/messages', [$mine, 'messages']);
+        $r->get('/me/profile', [$mine, 'profile']);
+        $r->post('/me/photo', [$mine, 'savePhoto']);
+        $r->get('/me/photo', [$mine, 'photo']);
+        $r->post('/me/pin', [$mine, 'changePin']);
 
         $r->get('/settings', [$set, 'index']);
         $r->post('/settings/rules', [$set, 'saveRules']);
@@ -139,7 +168,13 @@ final class App
     }
 
     /** Pages anyone can open without signing in. */
-    private const PUBLIC_PATHS = ['/login', '/setup', '/join'];
+    private const PUBLIC_PATHS = ['/login', '/setup', '/join', '/logout'];
+
+    /** True for the member's own pages (/me and below). */
+    public static function isMemberPath(string $path): bool
+    {
+        return $path === '/me' || str_starts_with($path, '/me/');
+    }
 
     public function handle(Request $request): Response
     {
@@ -147,11 +182,8 @@ final class App
             if (!$this->settings->isSetUp() && $request->path !== '/setup') {
                 return Response::redirect(url('/setup'));
             }
-            if ($this->settings->isSetUp() && !in_array($request->path, self::PUBLIC_PATHS, true) && !$this->auth->user()) {
-                if ($request->method !== 'GET' || $request->wantsJson()) {
-                    return $this->fail($request, 'Please sign in again.', 401, url('/login'));
-                }
-                return Response::redirect(url('/login', ['next' => $request->path === '/' ? null : $request->path]));
+            if ($this->settings->isSetUp() && !in_array($request->path, self::PUBLIC_PATHS, true) && ($stop = $this->gate($request))) {
+                return $stop;
             }
             if ($request->method === 'POST' && !Csrf::check($request)) {
                 return $this->fail($request, 'This page was open too long. Please try again.', 419);
@@ -173,6 +205,42 @@ final class App
             error_log('[library] ' . $e);
             return $this->errorPage(500, $this->debug() ? $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine() : 'Something went wrong. Please try again.');
         }
+    }
+
+    /**
+     * Who may open what. Staff use every page except the member's own (/me);
+     * a signed-in member uses /me and may see book covers. A member who opens a
+     * staff page is taken to their own home page.
+     */
+    private function gate(Request $request): ?Response
+    {
+        $path = $request->path;
+        $quiet = $request->method !== 'GET' || $request->wantsJson();
+        if (self::isMemberPath($path)) {
+            if ($this->auth->member()) {
+                return null;
+            }
+            if ($quiet) {
+                return $this->fail($request, 'Please sign in again.', 401, url('/login', ['as' => 'member']));
+            }
+            return Response::redirect(url('/login', ['as' => 'member', 'next' => $path === '/me' ? null : $path]));
+        }
+        if ($this->auth->user()) {
+            return null;
+        }
+        if ($this->auth->member()) {
+            if ($request->method === 'GET' && preg_match('#^/books/\d+/cover$#', $path)) {
+                return null;
+            }
+            if ($quiet) {
+                return $this->fail($request, 'Only library staff can do this.', 403, url('/me'));
+            }
+            return Response::redirect(url('/me'));
+        }
+        if ($quiet) {
+            return $this->fail($request, 'Please sign in again.', 401, url('/login'));
+        }
+        return Response::redirect(url('/login', ['next' => $path === '/' ? null : $path]));
     }
 
     /** Show a problem: JSON for our scripts, otherwise a message on the page the user came from. */

@@ -5,9 +5,10 @@ declare(strict_types=1);
 namespace Library;
 
 /**
- * Book cover pictures. Files live in their own folder next to the database
+ * Book cover pictures, and members' profile photos (a second instance with its
+ * own folder). Files live in their own folder next to the database
  * (on Railway that is the /data volume), never inside public/, and are served
- * by the app to signed-in staff. Each picture gets a new random name, so a
+ * by the app to signed-in people only. Each picture gets a new random name, so a
  * changed picture also gets a new address and browsers can cache them for good.
  */
 final class Covers
@@ -25,7 +26,8 @@ final class Covers
     /** @var \Closure(string): ?string  downloads a URL, returns the bytes or null */
     private \Closure $download;
 
-    public function __construct(private string $dir, ?\Closure $download = null)
+    /** @param string $subject what the picture should show, for the "too small" message */
+    public function __construct(private string $dir, ?\Closure $download = null, private string $subject = 'the book\'s cover')
     {
         $this->download = $download ?? self::httpGet(...);
     }
@@ -78,7 +80,7 @@ final class Covers
         }
         [$w, $h] = $info;
         if ($w < 16 || $h < 16 || $w * $h > 40_000_000) {
-            throw new RuleError('Please choose a photo of the book\'s cover.');
+            throw new RuleError('Please choose a photo of ' . $this->subject . '.');
         }
         $ext = self::TYPES[$info[2]];
 

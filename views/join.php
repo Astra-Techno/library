@@ -21,7 +21,12 @@ $phone = (string) ($old['phone'] ?? '');
       </div>
       <span class="muted">Valid till <?= e(nice_date((string) $joined['valid_till'])) ?></span>
     </div>
-    <p class="muted">Take a screenshot or note the number. Give it at the desk when you borrow a book. Reminders for due books come by SMS to <?= e($joined['phone']) ?>.</p>
+    <p class="muted">Show your card at the desk when you borrow a book. Next time, sign in with your phone number or card number and the PIN you chose. Reminders for due books come by SMS to <?= e($joined['phone']) ?>.</p>
+    <?php if ($meMember && (int) $meMember['id'] === (int) $joined['id']): ?>
+    <a class="btn btn-primary btn-block btn-lg" href="<?= e(url('/me')) ?>">Open my library</a>
+    <?php else: ?>
+    <a class="btn btn-secondary btn-block" href="<?= e(url('/login', ['as' => 'member'])) ?>">Member sign in</a>
+    <?php endif; ?>
   </section>
 
   <?php elseif (!$open): ?>
@@ -34,7 +39,7 @@ $phone = (string) ($old['phone'] ?? '');
   <form class="form card" method="post" action="<?= e(url('/join')) ?>" novalidate>
     <?= csrf_field() ?>
     <h1>Join the library</h1>
-    <p class="muted">Two things and you're in. You get your library card number on the next screen.</p>
+    <p class="muted">A few things and you're in. You get your library card number on the next screen.</p>
     <?php if (!empty($error)): ?><p class="alert" role="alert"><?= e($error) ?></p><?php endif; ?>
     <div class="field">
       <label for="name">Your full name</label>
@@ -48,6 +53,17 @@ $phone = (string) ($old['phone'] ?? '');
       </div>
       <p class="hint" id="phone-hint">The library sends due-date reminders to this number by SMS. For another country, start with + and the code.</p>
     </div>
+    <div class="field-row">
+      <div class="field">
+        <label for="pin">Choose a PIN</label>
+        <input id="pin" name="pin" type="password" inputmode="numeric" autocomplete="new-password" required minlength="4" maxlength="6" pattern="[0-9]{4,6}" aria-describedby="pin-hint">
+      </div>
+      <div class="field">
+        <label for="pin_confirm">PIN again</label>
+        <input id="pin_confirm" name="pin_confirm" type="password" inputmode="numeric" autocomplete="new-password" required minlength="4" maxlength="6" pattern="[0-9]{4,6}">
+      </div>
+    </div>
+    <p class="hint" id="pin-hint">4 to 6 numbers. You use it to sign in and see your books, card and holds on your phone.</p>
     <div class="hp" aria-hidden="true">
       <label for="website">Leave this empty</label>
       <input id="website" name="website" tabindex="-1" autocomplete="off">

@@ -11,7 +11,8 @@ use Library\View;
 
 /**
  * The public sign-up page. Anyone with the link can join; they become a
- * member straight away and see their card number. Staff can deactivate the
+ * member straight away, choose a PIN, and see their card number. They are
+ * signed in to their member pages right away. Staff can deactivate the
  * account later from the member's profile.
  */
 final class JoinController extends Controller
@@ -36,9 +37,14 @@ final class JoinController extends Controller
             return $this->page(['old' => [], 'error' => 'Thank you. Please visit the library desk to finish joining.'], 422);
         }
         try {
-            $id = $this->lib->signUp($old, hash('sha256', 'join|' . $r->clientIp()));
+            $id = $this->lib->signUp($old + ['pin' => $r->str('pin'), 'pin_confirm' => $r->str('pin_confirm')], hash('sha256', 'join|' . $r->clientIp()));
         } catch (RuleError $e) {
             return $this->page(['old' => $old, 'error' => $e->getMessage()], 422);
+        }
+        // Sign the new member in on their phone. Not when staff are signed in on
+        // this device (someone joining at the desk), so staff stay signed in.
+        if (!$this->app->auth()->user()) {
+            $this->app->auth()->loginMember($id);
         }
         $_SESSION['joined'] = $id;
         return Response::redirect(url('/join', ['done' => '1']));

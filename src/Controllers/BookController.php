@@ -10,7 +10,7 @@ use Library\RuleError;
 
 final class BookController extends Controller
 {
-    private const FILTERS = ['all' => 'All', 'shelf' => 'On the shelf', 'lent' => 'Lent out', 'late' => 'Late'];
+    private const FILTERS = ['all' => 'All', 'shelf' => 'On the shelf', 'lent' => 'Lent out', 'late' => 'Late', 'held' => 'Kept for holds'];
     private const PER_PAGE = 40;
 
     public function index(Request $r): Response
@@ -118,14 +118,23 @@ final class BookController extends Controller
 
     public function show(Request $r, int $id): Response
     {
+        $this->lib->tidyHolds();
         $book = $this->lib->book($id) ?? $this->notFound('Book');
         return $this->view('books/show', [
             'title' => (string) $book['title'],
             'nav' => 'books',
             'book' => $book,
             'history' => $this->lib->bookHistory($id, 10),
+            'holds' => $this->lib->bookHolds($id),
             'backTo' => url('/books'),
         ]);
+    }
+
+    /** Staff cancel a member's hold. The member gets a message in their app. */
+    public function cancelHold(Request $r, int $id): Response
+    {
+        $hold = $this->lib->cancelHold($id, null);
+        return $this->app->done($r, $hold['member_name'] . '\'s hold on "' . $hold['title'] . '" is cancelled.', url('/books/' . $hold['book_id']));
     }
 
     public function edit(Request $r, int $id): Response

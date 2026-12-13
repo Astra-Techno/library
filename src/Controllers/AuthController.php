@@ -53,29 +53,47 @@ final class AuthController extends Controller
         if ($this->app->auth()->user()) {
             return Response::redirect(url('/'));
         }
-        return $this->view('login', ['title' => 'Sign in', 'bare' => true, 'next' => $r->str('next'), 'phone' => '']);
+        if ($this->app->auth()->member()) {
+            return Response::redirect(url('/me'));
+        }
+        $as = $r->str('as') === 'member' ? 'member' : 'staff';
+        return $this->view('login', ['title' => 'Sign in', 'bare' => true, 'next' => $r->str('next'), 'phone' => '', 'as' => $as]);
     }
 
+    /**
+     * Staff sign in with their phone number and PIN. Members do the same with
+     * their phone or library card number and the PIN they chose (the form's
+     * "as" field says which). Forms without "as" are staff, as before.
+     */
     public function login(Request $r): Response
     {
         $phone = $r->str('phone');
-        $error = Auth::validPin($r->str('pin')) || $r->str('pin') === ''
-            ? $this->app->auth()->attempt($phone, $r->str('pin'))
-            : 'The PIN is 4 to 6 digits.';
+        $pin = $r->str('pin');
+        $as = $r->str('as') === 'member' ? 'member' : 'staff';
+        if (!Auth::validPin($pin) && $pin !== '') {
+            $error = 'The PIN is 4 to 6 numbers.';
+        } elseif ($as === 'member') {
+            $error = $this->app->auth()->attemptMember($phone, $pin);
+        } else {
+            $error = $this->app->auth()->attempt($phone, $pin);
+        }
         if ($error !== null) {
             return new Response(
-                \Library\View::render('login', ['title' => 'Sign in', 'bare' => true, 'next' => $r->str('next'), 'phone' => $phone, 'error' => $error]),
+                \Library\View::render('login', ['title' => 'Sign in', 'bare' => true, 'next' => $r->str('next'), 'phone' => $phone, 'as' => $as, 'error' => $error]),
                 422
             );
         }
+        $home = $as === 'member' ? '/me' : '/';
         $next = $r->str('next');
-        $to = $next !== '' && str_starts_with($next, '/') && !str_starts_with($next, '//') ? url($next) : url('/');
-        return Response::redirect($to);
+        $ok = $next !== '' && str_starts_with($next, '/') && !str_starts_with($next, '//')
+            && ($as === 'member') === \Library\App::isMemberPath($next);
+        return Response::redirect(url($ok ? $next : $home));
     }
 
     public function logout(Request $r): Response
     {
+        $wasMember = $this->app->auth()->member() !== null;
         $this->app->auth()->logout();
-        return Response::redirect(url('/login'));
+        return Response::redirect(url('/login', $wasMember ? ['as' => 'member'] : []));
     }
 }

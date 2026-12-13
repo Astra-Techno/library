@@ -10,7 +10,7 @@ use Library\RuleError;
 
 final class MemberController extends Controller
 {
-    private const FILTERS = ['all' => 'All', 'books' => 'Has books', 'late' => 'Late', 'blocked' => 'Blocked', 'expiring' => 'Renew soon', 'online' => 'Joined online', 'inactive' => 'Deactivated'];
+    private const FILTERS = ['all' => 'All', 'books' => 'Has books', 'late' => 'Late', 'blocked' => 'Blocked', 'expiring' => 'Renew soon', 'renew' => 'Asked to renew', 'online' => 'Joined online', 'inactive' => 'Deactivated'];
     private const PER_PAGE = 40;
 
     public function index(Request $r): Response
@@ -48,14 +48,21 @@ final class MemberController extends Controller
 
     public function store(Request $r): Response
     {
-        $data = $this->fields($r) + ['send_card' => $r->str('send_card')];
+        $data = $this->fields($r) + ['send_card' => $r->str('send_card'), 'pin' => $r->str('pin')];
+        $photo = null;
         try {
+            $photo = $this->uploadedPhoto($r);
             $id = $this->lib->saveMember($data);
         } catch (RuleError $e) {
+            $this->app->photos()->delete($photo);
+            unset($data['pin']);
             return $this->view('members/form', [
                 'title' => 'New member', 'nav' => 'members', 'member' => $data,
                 'cardNo' => $this->lib->nextCardNo(), 'error' => $e->getMessage(),
             ]);
+        }
+        if ($photo !== null) {
+            $this->lib->setPhoto($id, $photo);
         }
         $m = $this->lib->member($id);
         $this->app->flash($m['name'] . ' is a member now. Card number ' . $m['card_no'] . '.');
@@ -75,6 +82,7 @@ final class MemberController extends Controller
             'status' => $this->lib->memberStatus($m),
             'current' => $this->lib->memberLoans($id, true),
             'history' => $this->lib->memberLoans($id, false, 20),
+            'holds' => $this->lib->memberHolds($id),
         ]);
     }
 
@@ -88,13 +96,21 @@ final class MemberController extends Controller
     {
         $m = $this->lib->member($id) ?? $this->notFound('Member');
         $data = $this->fields($r) + ['valid_till' => $r->str('valid_till')];
+        $photo = null;
         try {
+            $photo = $this->uploadedPhoto($r);
             $this->lib->saveMember($data, $id);
         } catch (RuleError $e) {
+            $this->app->photos()->delete($photo);
             return $this->view('members/form', [
                 'title' => 'Edit member', 'nav' => 'members', 'member' => ['id' => $id, 'card_no' => $m['card_no']] + $data,
                 'cardNo' => $m['card_no'], 'error' => $e->getMessage(),
             ]);
+        }
+        if ($photo !== null) {
+            $this->lib->setPhoto($id, $photo);
+        } elseif ($r->str('remove_photo') === '1') {
+            $this->lib->setPhoto($id, null);
         }
         $this->app->flash('Member saved.');
         return Response::redirect(url('/members/' . $id));
@@ -142,6 +158,39 @@ final class MemberController extends Controller
         $m = $this->lib->member($id) ?? $this->notFound('Member');
         $this->lib->deleteMember($id);
         return $this->app->done($r, $m['name'] . ' was removed.', url('/members'));
+    }
+
+    /**
+     * Set the member's sign-in PIN at the desk: for members who joined before
+     * member sign-in existed, and for anyone who forgot theirs. It also lifts
+     * a lock from too many wrong tries.
+     */
+    public function setPin(Request $r, int $id): Response
+    {
+        $m = $this->lib->member($id) ?? $this->notFound('Member');
+        if ($r->str('pin') !== $r->str('pin_confirm')) {
+            throw new RuleError('The two PINs are different. Please type the same PIN twice.');
+        }
+        $had = !empty($m['pin_hash']);
+        $this->lib->setMemberPin($id, $r->str('pin'));
+        return $this->app->done(
+            $r,
+            ($had ? 'New PIN set for ' : 'PIN set for ') . $m['name'] . '. They can sign in with their phone or card number and this PIN.',
+            url('/members/' . $id)
+        );
+    }
+
+    public function photo(Request $r, int $id): Response
+    {
+        $m = $this->lib->member($id) ?? $this->notFound('Member');
+        return $this->photoResponse($m['photo'] ?? null);
+    }
+
+    /** A profile photo picked on the member form, stored; null when none was picked. */
+    private function uploadedPhoto(Request $r): ?string
+    {
+        $file = $r->file('photo');
+        return $file === null ? null : $this->app->photos()->fromUpload($file);
     }
 
     /** @return array<string, string> */

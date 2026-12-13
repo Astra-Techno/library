@@ -16,6 +16,9 @@ final class Settings
         'card_valid_months' => '12',
         'sms_on_lend' => '1',
         'allow_signup' => '1',
+        'online_extensions' => '1',
+        'holds_per_member' => '3',
+        'hold_keep_days' => '3',
     ];
 
     /** @var array<string, string>|null */

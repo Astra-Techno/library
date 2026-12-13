@@ -24,6 +24,10 @@ return [
     // SQLite file (or storage/covers with MySQL). Keep it outside public/.
     // 'covers_path' => __DIR__ . '/storage/covers',
 
+    // Member profile photos. Without this they go in a "photos" folder next to
+    // the covers folder. Keep it outside public/.
+    // 'photos_path' => __DIR__ . '/storage/photos',
+
     'timezone' => 'Asia/Kolkata',
 
     // SMS for due dates, reminders and library cards.

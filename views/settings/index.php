@@ -62,7 +62,11 @@ $isAdmin = $me && $me['role'] === 'admin';
     <h2 class="h3">Signing in</h2>
     <div class="card">
       <p>Each staff member signs in with their own phone number and a 4 to 6 digit PIN. Five wrong PINs lock that account for 10 minutes.</p>
-      <p class="muted">Sign-in codes by SMS can be added once an SMS service is connected.</p>
+      <p>Members sign in on their phone with their phone or card number and their own PIN. They see their books, their card with its barcode, and can hold books, add a week to a loan and ask for a renewal. People who join online choose a PIN then. For anyone else, set a PIN on their member page with them.</p>
+      <div class="copy-row">
+        <input id="member-link" class="copy-input" value="<?= e($memberUrl ?? '') ?>" readonly aria-label="Member sign-in link">
+        <button type="button" class="btn btn-secondary" data-copy="#member-link"><?= icon('copy', 18) ?>Copy</button>
+      </div>
     </div>
   </section>
 
@@ -92,6 +96,10 @@ $isAdmin = $me && $me['role'] === 'admin';
       <div class="rule"><label for="reminder_days_before">SMS reminder <span class="muted">(days before)</span></label><input id="reminder_days_before" name="reminder_days_before" type="number" min="0" max="30" inputmode="numeric" value="<?= e($settings->get('reminder_days_before')) ?>"></div>
       <div class="rule"><label for="block_after_late">Block after late books</label><input id="block_after_late" name="block_after_late" type="number" min="1" max="50" inputmode="numeric" value="<?= e($settings->get('block_after_late')) ?>"></div>
       <div class="rule"><label for="card_valid_months">Card valid for <span class="muted">(months)</span></label><input id="card_valid_months" name="card_valid_months" type="number" min="1" max="120" inputmode="numeric" value="<?= e($settings->get('card_valid_months')) ?>"></div>
+      <h3 class="label">Member app</h3>
+      <div class="rule"><label for="online_extensions">Weeks a member can add online <span class="muted">(per book, 0 = desk only)</span></label><input id="online_extensions" name="online_extensions" type="number" min="0" max="5" inputmode="numeric" value="<?= e($settings->get('online_extensions')) ?>"></div>
+      <div class="rule"><label for="holds_per_member">Holds per member</label><input id="holds_per_member" name="holds_per_member" type="number" min="1" max="20" inputmode="numeric" value="<?= e($settings->get('holds_per_member')) ?>"></div>
+      <div class="rule"><label for="hold_keep_days">Keep a held book <span class="muted">(days)</span></label><input id="hold_keep_days" name="hold_keep_days" type="number" min="1" max="14" inputmode="numeric" value="<?= e($settings->get('hold_keep_days')) ?>"></div>
       <label class="check"><input type="checkbox" name="sms_on_lend" value="1" <?= $settings->get('sms_on_lend') === '1' ? 'checked' : '' ?>><span>Send an SMS with the due date when a book is lent</span></label>
       <button class="btn btn-primary btn-block" type="submit">Save rules</button>
     </form>
@@ -103,6 +111,9 @@ $isAdmin = $me && $me['role'] === 'admin';
       <div><dt>Books per member</dt><dd><?= e($settings->get('books_per_member')) ?></dd></div>
       <div><dt>Loan length</dt><dd><?= e(plural($settings->int('loan_days'), 'day')) ?></dd></div>
       <div><dt>Block after late books</dt><dd><?= e($settings->get('block_after_late')) ?></dd></div>
+      <div><dt>Weeks a member can add online</dt><dd><?= e($settings->get('online_extensions')) ?></dd></div>
+      <div><dt>Holds per member</dt><dd><?= e($settings->get('holds_per_member')) ?></dd></div>
+      <div><dt>Keep a held book</dt><dd><?= e(plural($settings->int('hold_keep_days'), 'day')) ?></dd></div>
     </dl>
     <p class="muted">Only an admin can change these.</p>
   </section>

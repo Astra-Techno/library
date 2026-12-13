@@ -45,8 +45,28 @@
     <h2 class="h3"><span class="step-no">5</span>Someone joins online</h2>
     <ol>
       <li>Share the sign-up link from <strong>Settings</strong>, for example on WhatsApp or on a poster at the desk.</li>
-      <li>They type their name and phone number and get their card number straight away.</li>
+      <li>They type their name and phone number, choose a PIN, and get their card number straight away. They are signed in to their member pages on that phone.</li>
       <li>New members show under <strong>Members</strong>, <strong>Joined online</strong>. If an account shouldn't be there, open it and tap <strong>Deactivate account</strong>. It can be reactivated any time.</li>
     </ol>
+  </section>
+
+  <section class="card flow">
+    <h2 class="h3"><span class="step-no">6</span>A member wants to use the app</h2>
+    <ol>
+      <li>Open the member's page and, under <strong>Member sign-in</strong>, let them type a PIN of 4 to 6 numbers twice. Tap <strong>Set PIN</strong>.</li>
+      <li>Give them the member sign-in link from <strong>Settings</strong>. They sign in with their phone or card number and that PIN.</li>
+      <li>If they forget the PIN, set a new one the same way. This also unlocks the account after too many wrong tries.</li>
+    </ol>
+    <p class="muted">Members see their books and due dates, their card with a barcode you can scan at the desk, and the books in the library. They can add a picture, add a week to a book, hold a book that's lent out, and ask for a card renewal.</p>
+  </section>
+
+  <section class="card flow">
+    <h2 class="h3"><span class="step-no">7</span>A held book comes back</h2>
+    <ol>
+      <li>Mark it returned as usual. The app says who it's kept for and sends them a message in their app.</li>
+      <li>Keep it at the desk. It shows as <strong>Keep for</strong> and the member's name, and Home shows how many books are kept.</li>
+      <li>When they come, tap <strong>Lend it to</strong> and their name on the book's page.</li>
+    </ol>
+    <p class="muted">If they don't come in time, the book goes to the next person in line, or back to the shelf. Members who ask to renew their card show on Home and under <strong>Members</strong>, <strong>Asked to renew</strong>.</p>
   </section>
 </div>

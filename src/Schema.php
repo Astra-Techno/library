@@ -10,7 +10,7 @@ namespace Library;
  */
 final class Schema
 {
-    public const VERSION = 2;
+    public const VERSION = 3;
 
     public static function migrate(Db $db): void
     {
@@ -30,6 +30,9 @@ final class Schema
         }
         if ($current < 2) {
             self::addCoversAndSignUp($db, $mysql);
+        }
+        if ($current < 3) {
+            self::addMemberApp($db, $mysql);
         }
 
         $exists = $db->value("SELECT COUNT(*) FROM settings WHERE name = 'schema_version'");
@@ -151,6 +154,57 @@ final class Schema
                 created_at $datetime NOT NULL
             )$engine",
             'CREATE INDEX ' . ($mysql ? '' : 'IF NOT EXISTS ') . 'signups_when ON signups (created_at)',
+        ]);
+    }
+
+    /**
+     * Version 3: members sign in on their phone (PIN, photo, renewal requests),
+     * extend loans online, hold books that are lent out, and get messages in the app.
+     */
+    private static function addMemberApp(Db $db, bool $mysql): void
+    {
+        $pk = $mysql ? 'INT UNSIGNED AUTO_INCREMENT PRIMARY KEY' : 'INTEGER PRIMARY KEY AUTOINCREMENT';
+        $fk = $mysql ? 'INT UNSIGNED' : 'INTEGER';
+        $date = $mysql ? 'DATE' : 'TEXT';
+        $datetime = $mysql ? 'DATETIME' : 'TEXT';
+        $engine = $mysql ? ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci' : '';
+        $columns = [
+            ['members', 'pin_hash', 'VARCHAR(255) NULL'],
+            ['members', 'failed_logins', 'INTEGER NOT NULL DEFAULT 0'],
+            ['members', 'locked_until', "$datetime NULL"],
+            ['members', 'photo', 'VARCHAR(100) NULL'],
+            ['members', 'renew_requested_at', "$datetime NULL"],
+            ['loans', 'online_extended', 'INTEGER NOT NULL DEFAULT 0'],
+        ];
+        foreach ($columns as [$table, $column, $type]) {
+            if (!self::hasColumn($db, $mysql, $table, $column)) {
+                $db->pdo()->exec("ALTER TABLE $table ADD COLUMN $column $type");
+            }
+        }
+        self::exec($db, $mysql, [
+            "CREATE TABLE IF NOT EXISTS holds (
+                id $pk,
+                book_id $fk NOT NULL,
+                member_id $fk NOT NULL,
+                status VARCHAR(20) NOT NULL DEFAULT 'waiting',
+                created_at $datetime NOT NULL,
+                ready_at $datetime NULL,
+                keep_till $date NULL,
+                closed_at $datetime NULL,
+                FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE CASCADE,
+                FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE CASCADE
+            )$engine",
+            "CREATE TABLE IF NOT EXISTS notices (
+                id $pk,
+                member_id $fk NOT NULL,
+                body TEXT NOT NULL,
+                created_at $datetime NOT NULL,
+                read_at $datetime NULL,
+                FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE CASCADE
+            )$engine",
+            'CREATE INDEX ' . ($mysql ? '' : 'IF NOT EXISTS ') . 'holds_book ON holds (book_id, status)',
+            'CREATE INDEX ' . ($mysql ? '' : 'IF NOT EXISTS ') . 'holds_member ON holds (member_id, status)',
+            'CREATE INDEX ' . ($mysql ? '' : 'IF NOT EXISTS ') . 'notices_member ON notices (member_id, read_at)',
         ]);
     }
 

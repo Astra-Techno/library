@@ -6,7 +6,7 @@
  *  - swipe a lent book left to mark it returned
  *  - barcode scanning with the camera where the browser supports it
  *  - toasts with Undo, confirm prompts, live search, offline app shell
- *  - book photos are shrunk on the phone before upload (small and quick)
+ *  - book and profile photos are shrunk on the phone before upload (small and quick)
  */
 (() => {
   'use strict';
@@ -105,7 +105,7 @@
       const job = photos.get(input);
       if (!job) continue;
       const small = await job.catch(() => null);
-      if (small) data.set(input.name, small.blob, 'cover.jpg');
+      if (small) data.set(input.name, small.blob, input.name + '.jpg');
     }
     if (inSheet) {
       // Actions in the sheet: post, close the sheet, refresh the page underneath.
@@ -116,7 +116,7 @@
   });
 
   // Posting an action redirects back to the page we are on: don't add a history entry.
-  const isActionUrl = (u) => /\/(return|extend|undo|remind|renew|block|unblock|toggle|pin|rules|delete|activate|deactivate|find|signup)$/.test(new URL(u, location.href).pathname) || /\/lend$/.test(new URL(u, location.href).pathname);
+  const isActionUrl = (u) => /\/(return|extend|undo|remind|renew|block|unblock|toggle|pin|rules|delete|activate|deactivate|find|signup|hold|cancel|photo)$/.test(new URL(u, location.href).pathname) || /\/lend$/.test(new URL(u, location.href).pathname);
 
   /* ------------------------------------------------------------ JSON actions */
 
@@ -351,7 +351,7 @@
     if (e.target.closest('[data-scan-close]')) stopScan();
   });
 
-  /* ------------------------------------------------------------ Book photos */
+  /* ------------------------------------------------------------ Book and profile photos */
 
   // A phone photo is several MB. Shrink it to a small JPEG here, show it, and send that instead.
   const photos = new WeakMap();
@@ -391,11 +391,11 @@
     job.then(({ preview }) => {
       if (!box) return;
       const img = document.createElement('img');
-      img.className = 'cover cover-lg cover-img';
+      img.className = input.dataset.photo === 'avatar' ? 'avatar avatar-lg avatar-img' : 'cover cover-lg cover-img';
       img.alt = 'The new photo';
       img.src = preview;
       box.replaceChildren(img);
-      const remove = pick.querySelector('input[name="remove_cover"]');
+      const remove = pick.querySelector('input[name="remove_cover"], input[name="remove_photo"]');
       if (remove) remove.checked = false;
     }).catch(() => {
       // The browser can't read this file (for example some HEIC photos): send it as it is and let the server decide.
