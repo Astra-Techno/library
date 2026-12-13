@@ -30,6 +30,8 @@ final class View
             'lib' => $app->lib(),
             'settings' => $app->settings(),
             'me' => $app->auth()->user(),
+            'meMember' => $app->auth()->member(),
+            'area' => 'staff',
         ];
         extract($vars, EXTR_SKIP);
         ob_start();

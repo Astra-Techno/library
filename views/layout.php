@@ -4,11 +4,29 @@ $bare = !empty($bare);
 $nav = $nav ?? '';
 $libraryName = $settings->get('library_name');
 $flash = $app->takeFlash();
-$tabs = [
+$forMember = ($area ?? 'staff') === 'member';
+$tabs = $forMember ? [
+    'me' => ['/me', 'My books', 'book'],
+    'me-books' => ['/me/books', 'Find', 'search'],
+    'me-card' => ['/me/card', 'Card', 'card'],
+    'me-profile' => ['/me/profile', 'Me', 'user'],
+] : [
     'home' => ['/', 'Home', 'home'],
     'books' => ['/books', 'Books', 'book'],
     'members' => ['/members', 'Members', 'user'],
     'settings' => ['/settings', 'Settings', 'settings'],
+];
+$topnav = $forMember ? [
+    'me' => ['/me', 'My books'],
+    'me-books' => ['/me/books', 'Find a book'],
+    'me-card' => ['/me/card', 'My card'],
+    'me-profile' => ['/me/profile', 'Profile'],
+] : [
+    'home' => ['/', 'Home'],
+    'books' => ['/books', 'Books'],
+    'members' => ['/members', 'Members'],
+    'lend' => ['/lend', 'Lend & return'],
+    'settings' => ['/settings', 'Settings'],
 ];
 ?><!doctype html>
 <html lang="en">
@@ -37,15 +55,15 @@ $tabs = [
 <?php if (!$bare): ?>
 <header class="topbar">
   <div class="topbar-in">
-    <a class="brand" href="<?= e(url('/')) ?>"><?= icon('book', 28) ?><span><?= e($libraryName) ?></span></a>
+    <a class="brand" href="<?= e(url($forMember ? '/me' : '/')) ?>"><?= icon('book', 28) ?><span><?= e($libraryName) ?></span></a>
     <nav class="topnav" aria-label="Main">
-      <a href="<?= e(url('/')) ?>" class="<?= $nav === 'home' ? 'is-on' : '' ?>">Home</a>
-      <a href="<?= e(url('/books')) ?>" class="<?= $nav === 'books' ? 'is-on' : '' ?>">Books</a>
-      <a href="<?= e(url('/members')) ?>" class="<?= $nav === 'members' ? 'is-on' : '' ?>">Members</a>
-      <a href="<?= e(url('/lend')) ?>" class="<?= $nav === 'lend' ? 'is-on' : '' ?>">Lend &amp; return</a>
-      <a href="<?= e(url('/settings')) ?>" class="<?= $nav === 'settings' ? 'is-on' : '' ?>">Settings</a>
+      <?php foreach ($topnav as $key => [$href, $label]): ?>
+      <a href="<?= e(url($href)) ?>" class="<?= $nav === $key ? 'is-on' : '' ?>"><?= e($label) ?></a>
+      <?php endforeach; ?>
     </nav>
-    <?php if ($me): ?><span class="whoami">Signed in as <?= e($me['name']) ?></span><?php endif; ?>
+    <?php if ($forMember && $meMember): ?>
+    <a class="icon-btn bell" href="<?= e(url('/me/messages')) ?>" aria-label="Messages<?= !empty($unread) ? ', ' . (int) $unread . ' new' : '' ?>"><?= icon('bell', 22) ?><?php if (!empty($unread)): ?><span class="dot" aria-hidden="true"></span><?php endif; ?></a>
+    <?php elseif ($me): ?><span class="whoami">Signed in as <?= e($me['name']) ?></span><?php endif; ?>
   </div>
 </header>
 <?php endif; ?>

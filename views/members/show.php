@@ -1,5 +1,5 @@
 <?php
-/** @var array $m @var array $status @var array $current @var array $history */
+/** @var array $m @var array $status @var array $current @var array $history @var array $holds */
 $here = url('/members/' . $m['id']);
 $problem = $lib->cannotBorrow($m);
 $inactive = ($m['status'] ?? 'active') === 'inactive';
@@ -10,7 +10,7 @@ $inactive = ($m['status'] ?? 'active') === 'inactive';
 </div>
 
 <div class="profile">
-  <span class="avatar avatar-lg tone-<?= e(avatar_tone((string) $m['name'])) ?>" aria-hidden="true"><?= e(initials((string) $m['name'])) ?></span>
+  <?= partial('partials/avatar', ['m' => $m, 'size' => 'lg']) ?>
   <h1><?= e($m['name']) ?></h1>
   <p><span class="badge is-<?= e($status['key']) ?>"><?= e($status['label']) ?></span> <span class="muted"><?= (int) ($m['joined_online'] ?? 0) === 1 ? 'Joined online' : 'Member since' ?> <?= e((int) ($m['joined_online'] ?? 0) === 1 ? nice_date((string) $m['created_at']) : date('F Y', strtotime((string) $m['created_at']))) ?></span></p>
 </div>
@@ -31,6 +31,7 @@ $inactive = ($m['status'] ?? 'active') === 'inactive';
   </div>
 
   <?php if ($problem): ?><p class="alert"><?= e($problem) ?></p><?php endif; ?>
+  <?php if (!empty($m['renew_requested_at']) && !$inactive): ?><p class="alert alert-info"><?= e(explode(' ', (string) $m['name'])[0]) ?> asked in the app to renew their card on <?= e(nice_date(substr((string) $m['renew_requested_at'], 0, 10))) ?>.</p><?php endif; ?>
 
   <div class="actions-stack">
     <?php if (!$problem): ?>
@@ -64,6 +65,21 @@ $inactive = ($m['status'] ?? 'active') === 'inactive';
     </form>
     <?php endif; ?>
   </div>
+
+  <section class="section">
+    <h2 class="h3">Member sign-in</h2>
+    <?php $locked = !empty($m['locked_until']) && strtotime((string) $m['locked_until']) > time(); ?>
+    <p class="muted"><?php if (empty($m['pin_hash'])): ?>No PIN yet. Set one with the member so they can sign in on their phone with their phone or card number.<?php elseif ($locked): ?>Locked after too many wrong PINs. Setting a new PIN unlocks it.<?php else: ?>They have a PIN. If they forgot it, set a new one with them.<?php endif; ?></p>
+    <form class="form card form-tight" method="post" action="<?= e(url('/members/' . $m['id'] . '/pin')) ?>">
+      <?= csrf_field() ?>
+      <div class="field-row">
+        <div class="field"><label for="m-pin"><?= empty($m['pin_hash']) ? 'PIN' : 'New PIN' ?></label><input id="m-pin" name="pin" type="password" inputmode="numeric" autocomplete="new-password" minlength="4" maxlength="6" pattern="[0-9]{4,6}" required></div>
+        <div class="field"><label for="m-pin2">Again</label><input id="m-pin2" name="pin_confirm" type="password" inputmode="numeric" autocomplete="new-password" minlength="4" maxlength="6" pattern="[0-9]{4,6}" required></div>
+      </div>
+      <p class="hint">Let the member type it, 4 to 6 numbers.</p>
+      <button class="btn btn-secondary btn-block" type="submit"><?= icon('key', 20) ?><?= empty($m['pin_hash']) ? 'Set PIN' : 'Set new PIN' ?></button>
+    </form>
+  </section>
 </div>
 
 <div>
@@ -92,6 +108,26 @@ $inactive = ($m['status'] ?? 'active') === 'inactive';
     </ul>
     <?php endif; ?>
   </section>
+
+  <?php if ($holds): ?>
+  <section class="section">
+    <h2 class="h3">On hold</h2>
+    <ul class="list list-compact">
+      <?php foreach ($holds as $h): ?>
+      <li>
+        <a class="row" href="<?= e(url('/books/' . $h['book_id'])) ?>" data-sheet>
+          <span class="row-main">
+            <span class="row-title"><?= e($h['title']) ?></span>
+            <span class="row-sub"><?= $h['status'] === 'ready' ? 'Kept at the desk till ' . e(nice_date((string) $h['keep_till'], false)) : 'Waiting · number ' . (int) $h['place'] . ' in line' ?></span>
+          </span>
+          <?php if ($h['status'] === 'ready'): ?><span class="badge is-held">Ready</span><?php endif; ?>
+          <span class="chev"><?= icon('chevron-right', 16) ?></span>
+        </a>
+      </li>
+      <?php endforeach; ?>
+    </ul>
+  </section>
+  <?php endif; ?>
 
   <?php if ($history): ?>
   <section class="section">

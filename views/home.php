@@ -48,6 +48,28 @@
   <a href="<?= e(url('/members')) ?>" class="only-wide"><strong><?= (int) $stats['members'] ?></strong><span>Members</span></a>
 </div>
 
+<?php if ($stats['kept'] > 0): ?>
+<a class="notice" href="<?= e(url('/books', ['filter' => 'held'])) ?>">
+  <span class="notice-ic"><?= icon('bookmark', 22) ?></span>
+  <span class="row-main">
+    <span class="row-title"><?= e(plural($stats['kept'], 'book')) ?> to keep at the desk</span>
+    <span class="row-sub">Members put these on hold. Lend each one to the member it's kept for.</span>
+  </span>
+  <span class="chev"><?= icon('chevron-right', 16) ?></span>
+</a>
+<?php endif; ?>
+
+<?php if ($stats['renew_requests'] > 0): ?>
+<a class="notice" href="<?= e(url('/members', ['filter' => 'renew'])) ?>">
+  <span class="notice-ic"><?= icon('calendar', 22) ?></span>
+  <span class="row-main">
+    <span class="row-title"><?= e(plural($stats['renew_requests'], 'member')) ?> asked to renew their card</span>
+    <span class="row-sub">Open each one and press Renew card. They get a message in the app.</span>
+  </span>
+  <span class="chev"><?= icon('chevron-right', 16) ?></span>
+</a>
+<?php endif; ?>
+
 <?php if ($stats['joined_this_week'] > 0): ?>
 <a class="notice" href="<?= e(url('/members', ['filter' => 'online'])) ?>">
   <span class="notice-ic"><?= icon('user-plus', 22) ?></span>

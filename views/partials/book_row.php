@@ -2,10 +2,11 @@
 /** @var array $b  a row from Library::books() */
 $st = \Library\Library::bookStatus($b);
 $sub = trim(implode(' · ', array_filter([(string) $b['author'], (string) $b['shelf']])));
-if ($st['key'] !== 'shelf' && !empty($b['member_name'])) {
+if (!empty($b['loan_id']) && !empty($b['member_name'])) {
     $sub = 'With ' . $b['member_name'];
 }
-$out = $st['key'] !== 'shelf';
+$out = !empty($b['loan_id']);
+$lendTo = $st['key'] === 'held' ? ['book' => $b['id'], 'member' => $b['hold_member_id']] : ['book' => $b['id']];
 ?>
 <li class="swipe<?= $out ? ' can-swipe' : '' ?>" data-book="<?= (int) $b['id'] ?>">
   <a class="row" href="<?= e(url('/books/' . $b['id'])) ?>" data-sheet>
@@ -23,6 +24,6 @@ $out = $st['key'] !== 'shelf';
     <button type="submit" aria-label="Mark &quot;<?= e($b['title']) ?>&quot; as returned"><?= icon('check', 22) ?><span>Returned</span></button>
   </form>
   <?php else: ?>
-  <a class="row-action" href="<?= e(url('/lend', ['book' => $b['id']])) ?>">Lend</a>
+  <a class="row-action" href="<?= e(url('/lend', $lendTo)) ?>">Lend</a>
   <?php endif; ?>
 </li>

@@ -15,18 +15,24 @@ final class Library
         private Settings $settings,
         private Sms $sms,
         private Covers $covers,
+        private Covers $photos,
     ) {
     }
 
     /* ---------------------------------------------------------------- Books */
 
-    private const BOOK_SELECT = 'SELECT b.*, l.id AS loan_id, l.due_on, l.lent_at, l.member_id, m.name AS member_name, m.card_no AS member_card
+    /** Books with their open loan, and the hold that keeps a returned book aside for someone. */
+    private const BOOK_SELECT = 'SELECT b.*, l.id AS loan_id, l.due_on, l.lent_at, l.member_id, m.name AS member_name, m.card_no AS member_card,
+        h.id AS hold_id, h.member_id AS hold_member_id, h.keep_till AS hold_keep_till, hm.name AS hold_member_name,
+        (SELECT COUNT(*) FROM holds w WHERE w.book_id = b.id AND w.status = \'waiting\') AS holds_waiting
         FROM books b
         LEFT JOIN loans l ON l.book_id = b.id AND l.returned_at IS NULL
-        LEFT JOIN members m ON m.id = l.member_id';
+        LEFT JOIN members m ON m.id = l.member_id
+        LEFT JOIN holds h ON h.book_id = b.id AND h.status = \'ready\'
+        LEFT JOIN members hm ON hm.id = h.member_id';
 
     /**
-     * @param string $filter all|shelf|lent|late|out
+     * @param string $filter all|shelf|lent|late|out|held|free (free = on the shelf and not kept for anyone)
      * @return list<array<string, mixed>>
      */
     public function books(string $filter = 'all', string $q = '', int $limit = 50, int $offset = 0): array
@@ -43,7 +49,8 @@ final class Library
     {
         [$where, $params] = $this->bookWhere($filter, $q);
         return (int) $this->db->value(
-            "SELECT COUNT(*) FROM books b LEFT JOIN loans l ON l.book_id = b.id AND l.returned_at IS NULL WHERE $where",
+            "SELECT COUNT(*) FROM books b LEFT JOIN loans l ON l.book_id = b.id AND l.returned_at IS NULL
+             LEFT JOIN holds h ON h.book_id = b.id AND h.status = 'ready' WHERE $where",
             $params
         );
     }
@@ -63,6 +70,10 @@ final class Library
             $params['today'] = today();
         } elseif ($filter === 'out') {
             $where[] = 'l.id IS NOT NULL';
+        } elseif ($filter === 'held') {
+            $where[] = 'h.id IS NOT NULL AND l.id IS NULL';
+        } elseif ($filter === 'free') {
+            $where[] = 'h.id IS NULL AND l.id IS NULL';
         }
         if ($q !== '') {
             $where[] = "(b.title LIKE :q ESCAPE '!' OR b.author LIKE :q2 ESCAPE '!' OR b.shelf LIKE :q3 ESCAPE '!' OR b.barcode = :exact OR b.isbn = :exact2)";
@@ -87,6 +98,9 @@ final class Library
     /** @return array{key: string, label: string} */
     public static function bookStatus(array $book): array
     {
+        if (empty($book['loan_id']) && !empty($book['hold_id'])) {
+            return ['key' => 'held', 'label' => 'Keep for ' . $book['hold_member_name']];
+        }
         if (empty($book['loan_id'])) {
             return ['key' => 'shelf', 'label' => 'On the shelf'];
         }
@@ -178,6 +192,29 @@ final class Library
         return $cover === '' ? null : url('/books/' . (int) $book['id'] . '/cover', ['v' => substr($cover, 0, 8)]);
     }
 
+    /**
+     * The address of a member's profile photo, or null when they have none.
+     * Staff see it at /members/{id}/photo; the member sees their own at /me/photo.
+     */
+    public static function photoUrl(array $member, bool $own = false): ?string
+    {
+        $photo = (string) ($member['photo'] ?? '');
+        if ($photo === '') {
+            return null;
+        }
+        return url($own ? '/me/photo' : '/members/' . (int) $member['id'] . '/photo', ['v' => substr($photo, 0, 8)]);
+    }
+
+    /** Give a member a new profile photo (a stored file name), or none. The old file is removed. */
+    public function setPhoto(int $memberId, ?string $name): void
+    {
+        $old = $this->db->value('SELECT photo FROM members WHERE id = ?', [$memberId]);
+        $this->db->run('UPDATE members SET photo = ? WHERE id = ?', [$name, $memberId]);
+        if ($old && $old !== $name) {
+            $this->photos->delete((string) $old);
+        }
+    }
+
     /** @return list<array<string, mixed>> */
     public function bookHistory(int $bookId, int $limit = 20): array
     {
@@ -234,6 +271,8 @@ final class Library
             $where[] = "status = 'inactive'";
         } elseif ($filter === 'online') {
             $where[] = 'joined_online = 1';
+        } elseif ($filter === 'renew') {
+            $where[] = "renew_requested_at IS NOT NULL AND status = 'active'";
         } elseif ($filter === 'expiring') {
             $where[] = "valid_till <= :soon AND status = 'active'";
             $params['soon'] = date('Y-m-d', strtotime('+30 days'));
@@ -256,6 +295,17 @@ final class Library
     public function member(int $id): ?array
     {
         return $this->db->one('SELECT * FROM (' . $this->memberSelect() . ') x WHERE id = :id', ['today' => today(), 'id' => $id]);
+    }
+
+    /** The active member with exactly this library card number (as typed or scanned), or null. */
+    public function memberByCard(string $card): ?array
+    {
+        $card = trim($card);
+        if ($card === '' || !preg_match('/^\d{1,9}$/', $card)) {
+            return null;
+        }
+        $id = $this->db->value("SELECT id FROM members WHERE card_no = ? AND status = 'active'", [$card]);
+        return $id ? $this->member((int) $id) : null;
     }
 
     /** @return array{key: string, label: string} */
@@ -334,6 +384,14 @@ final class Library
             return $id;
         }
 
+        $pin = (string) ($data['pin'] ?? '');
+        if ($pin !== '' && !Auth::validPin($pin)) {
+            throw new RuleError('The sign-in PIN must be 4 to 6 digits. Or leave it empty and set it later.');
+        }
+        if ($pin !== '') {
+            $row['pin_hash'] = password_hash($pin, PASSWORD_DEFAULT);
+        }
+
         return $this->db->transaction(function () use ($row, $data) {
             $row['card_no'] = $this->nextCardNo();
             $row['valid_till'] = date('Y-m-d', strtotime('+' . max(1, $this->settings->int('card_valid_months')) . ' months'));
@@ -362,7 +420,8 @@ final class Library
         $m = $this->member($id) ?? throw new RuleError('That member is not in the library.');
         $from = max((string) $m['valid_till'], today());
         $till = date('Y-m-d', strtotime($from . ' +' . max(1, $this->settings->int('card_valid_months')) . ' months'));
-        $this->db->run('UPDATE members SET valid_till = ? WHERE id = ?', [$till, $id]);
+        $this->db->run('UPDATE members SET valid_till = ?, renew_requested_at = NULL WHERE id = ?', [$till, $id]);
+        $this->notify($id, 'Your library card is renewed. It is valid till ' . nice_date($till) . '.');
         return $till;
     }
 
@@ -374,7 +433,57 @@ final class Library
     /** Switch a member's account off (they can't borrow) or back on. Their history stays. */
     public function setActive(int $id, bool $active): void
     {
-        $this->db->run('UPDATE members SET status = ? WHERE id = ?', [$active ? 'active' : 'inactive', $id]);
+        $this->db->transaction(function () use ($id, $active) {
+            $this->db->run('UPDATE members SET status = ? WHERE id = ?', [$active ? 'active' : 'inactive', $id]);
+            if (!$active) {
+                // Their place in any queue goes to the next person.
+                foreach ($this->db->all("SELECT id FROM holds WHERE member_id = ? AND status IN ('waiting', 'ready')", [$id]) as $h) {
+                    $this->closeHold((int) $h['id'], 'cancelled');
+                }
+            }
+        });
+    }
+
+    /** Staff set a member's sign-in PIN at the desk: for members without one, or who forgot it. */
+    public function setMemberPin(int $id, string $pin): void
+    {
+        if (!Auth::validPin($pin)) {
+            throw new RuleError('The PIN must be 4 to 6 digits.');
+        }
+        $this->db->run('UPDATE members SET pin_hash = ?, failed_logins = 0, locked_until = NULL WHERE id = ?', [password_hash($pin, PASSWORD_DEFAULT), $id]);
+    }
+
+    /** A member changes their own PIN on their phone. */
+    public function changeMemberPin(int $id, string $current, string $new, string $again): void
+    {
+        $hash = (string) $this->db->value('SELECT pin_hash FROM members WHERE id = ?', [$id]);
+        if ($hash === '' || !password_verify($current, $hash)) {
+            throw new RuleError('Your current PIN is not right.');
+        }
+        if (!Auth::validPin($new)) {
+            throw new RuleError('The new PIN must be 4 to 6 digits.');
+        }
+        if ($new !== $again) {
+            throw new RuleError('The two new PINs are different.');
+        }
+        $this->setMemberPin($id, $new);
+    }
+
+    /** How close a card is to running out before a member may ask to renew it online. */
+    public const RENEW_FROM_DAYS = 30;
+
+    /** A member asks the library to renew their card. Staff see the request and renew it at the desk. */
+    public function requestRenewal(int $id): void
+    {
+        $m = $this->member($id) ?? throw new RuleError('That member is not in the library.');
+        if (!empty($m['renew_requested_at'])) {
+            throw new RuleError('You already asked on ' . nice_date((string) $m['renew_requested_at']) . '. The library will renew your card soon.');
+        }
+        $from = date('Y-m-d', strtotime((string) $m['valid_till'] . ' -' . self::RENEW_FROM_DAYS . ' days'));
+        if ($from > today()) {
+            throw new RuleError('Your card is valid till ' . nice_date((string) $m['valid_till']) . '. You can ask to renew it from ' . nice_date($from) . '.');
+        }
+        $this->db->run('UPDATE members SET renew_requested_at = ? WHERE id = ?', [now(), $id]);
     }
 
     /* ------------------------------------------------------ Online sign-up */
@@ -410,6 +519,13 @@ final class Library
             throw new RuleError('Please type a shorter name.');
         }
         $phone = self::memberPhone($data['phone'] ?? '');
+        $pin = (string) ($data['pin'] ?? '');
+        if (!Auth::validPin($pin)) {
+            throw new RuleError('Please choose a PIN of 4 to 6 digits. You sign in with it on your phone.');
+        }
+        if ($pin !== (string) ($data['pin_confirm'] ?? '')) {
+            throw new RuleError('The two PINs are different. Please type the same PIN twice.');
+        }
 
         // Every try counts toward the limits, including ones with a number that is already registered.
         $hourAgo = date('Y-m-d H:i:s', time() - 3600);
@@ -422,7 +538,7 @@ final class Library
         }
         $this->db->insert('signups', ['client' => $client, 'created_at' => now()]);
 
-        return $this->db->transaction(function () use ($name, $phone) {
+        return $this->db->transaction(function () use ($name, $phone, $pin) {
             if ($this->db->value('SELECT id FROM members WHERE phone = ?', [$phone])) {
                 throw new RuleError('This phone number is already registered with the library. Please ask at the library desk for your card number.');
             }
@@ -434,6 +550,7 @@ final class Library
                 'blocked' => 0,
                 'status' => 'active',
                 'joined_online' => 1,
+                'pin_hash' => password_hash($pin, PASSWORD_DEFAULT),
                 'note' => null,
                 'created_at' => now(),
             ]);
@@ -446,15 +563,19 @@ final class Library
         if ((int) $m['open_loans'] > 0) {
             throw new RuleError('This member still has books. Take them back first.');
         }
+        $this->setActive($id, false); // hands their holds to the next person in each queue
+        $this->db->run('DELETE FROM holds WHERE member_id = ?', [$id]);
+        $this->db->run('DELETE FROM notices WHERE member_id = ?', [$id]);
         $this->db->run('DELETE FROM loans WHERE member_id = ?', [$id]);
         $this->db->run('DELETE FROM members WHERE id = ?', [$id]);
+        $this->photos->delete($m['photo'] ?? null);
     }
 
     /** @return list<array<string, mixed>> */
     public function memberLoans(int $memberId, bool $open, int $limit = 30): array
     {
         return $this->db->all(
-            'SELECT l.*, b.title, b.author FROM loans l JOIN books b ON b.id = l.book_id
+            'SELECT l.*, b.title, b.author, b.cover FROM loans l JOIN books b ON b.id = l.book_id
              WHERE l.member_id = ? AND l.returned_at IS ' . ($open ? 'NULL ORDER BY l.due_on ASC' : 'NOT NULL ORDER BY l.returned_at DESC')
              . ' LIMIT ' . max(1, $limit),
             [$memberId]
@@ -515,6 +636,15 @@ final class Library
             if ($reason = $this->cannotBorrow($member)) {
                 throw new RuleError($reason);
             }
+            if (!empty($book['hold_id']) && (int) $book['hold_member_id'] !== $memberId) {
+                throw new RuleError('"' . $book['title'] . '" is kept for ' . $book['hold_member_name'] . ', who has it on hold until '
+                    . nice_date((string) $book['hold_keep_till']) . '. Lend it to them, or cancel the hold on the book\'s page.');
+            }
+            // The member's own hold on this book is done: they have it now.
+            $this->db->run(
+                "UPDATE holds SET status = 'collected', closed_at = ? WHERE book_id = ? AND member_id = ? AND status IN ('waiting', 'ready')",
+                [now(), $bookId, $memberId]
+            );
             $loanId = $this->db->insert('loans', [
                 'book_id' => $bookId,
                 'member_id' => $memberId,
@@ -550,14 +680,20 @@ final class Library
         );
     }
 
+    /** @return array<string, mixed> the loan, plus 'kept_for': the member it is now kept for, if anyone has it on hold */
     public function returnLoan(int $loanId, ?int $staffId): array
     {
         $loan = $this->loan($loanId) ?? throw new RuleError('That loan was not found.');
         if ($loan['returned_at']) {
             throw new RuleError('"' . $loan['title'] . '" is already back on the shelf.');
         }
-        $this->db->run('UPDATE loans SET returned_at = ?, returned_by = ? WHERE id = ? AND returned_at IS NULL', [now(), $staffId, $loanId]);
+        $this->db->transaction(function () use ($loan, $loanId, $staffId) {
+            $this->db->run('UPDATE loans SET returned_at = ?, returned_by = ? WHERE id = ? AND returned_at IS NULL', [now(), $staffId, $loanId]);
+            $this->promoteHold((int) $loan['book_id']);
+        });
         $this->sms->cancelForLoan($loanId);
+        $book = $this->book((int) $loan['book_id']);
+        $loan['kept_for'] = $book && !empty($book['hold_id']) ? (string) $book['hold_member_name'] : null;
         return $loan;
     }
 
@@ -581,7 +717,15 @@ final class Library
             throw new RuleError('It is too late to undo. Mark the book as returned instead.');
         }
         $this->sms->cancelForLoan($loanId);
-        $this->db->run('DELETE FROM loans WHERE id = ?', [$loanId]);
+        $this->db->transaction(function () use ($loan, $loanId) {
+            $this->db->run('DELETE FROM loans WHERE id = ?', [$loanId]);
+            // If lending it finished their hold, they are back at the front of the queue.
+            $this->db->run(
+                "UPDATE holds SET status = 'ready', closed_at = NULL WHERE book_id = ? AND member_id = ? AND status = 'collected' AND closed_at >= ?",
+                [$loan['book_id'], $loan['member_id'], date('Y-m-d H:i:s', time() - 300)]
+            );
+            $this->promoteHold((int) $loan['book_id']);
+        });
     }
 
     /** @return list<array<string, mixed>> */
@@ -595,7 +739,7 @@ final class Library
         );
     }
 
-    /** @return array{shelf: int, lent: int, late: int, members: int, books: int, joined_this_week: int} */
+    /** @return array{shelf: int, lent: int, late: int, members: int, books: int, joined_this_week: int, renew_requests: int, kept: int} */
     public function stats(): array
     {
         $books = (int) $this->db->value('SELECT COUNT(*) FROM books');
@@ -607,6 +751,8 @@ final class Library
             'lent' => $open - $late,
             'late' => $late,
             'members' => (int) $this->db->value("SELECT COUNT(*) FROM members WHERE status = 'active'"),
+            'renew_requests' => (int) $this->db->value("SELECT COUNT(*) FROM members WHERE renew_requested_at IS NOT NULL AND status = 'active'"),
+            'kept' => (int) $this->db->value("SELECT COUNT(*) FROM holds h WHERE h.status = 'ready' AND NOT EXISTS (SELECT 1 FROM loans l WHERE l.book_id = h.book_id AND l.returned_at IS NULL)"),
             'joined_this_week' => (int) $this->db->value('SELECT COUNT(*) FROM members WHERE joined_online = 1 AND created_at >= ?', [date('Y-m-d 00:00:00', strtotime('-6 days'))]),
         ];
     }
@@ -659,6 +805,273 @@ final class Library
             'nudge',
             $loanId
         );
+    }
+
+    /* ------------------------------------------------- The member's own app */
+
+    /** Days added when a member extends a loan on their phone. */
+    public const ONLINE_EXTEND_DAYS = 7;
+
+    /**
+     * Can the member add one more week to this loan from their phone?
+     * The desk can always give more time; online, the library's rules apply:
+     * not for a late book, not when someone is waiting for it, and only as
+     * many times per loan as the "online extensions" rule allows.
+     *
+     * @param array<string, mixed> $loan a row from memberLoans() or loan()
+     * @param array<string, mixed> $m    a row from member()
+     * @return string|null why not, or null when they can
+     */
+    public function cannotExtendOnline(array $loan, array $m): ?string
+    {
+        $most = max(0, $this->settings->int('online_extensions'));
+        if (!empty($loan['returned_at'])) {
+            return 'This book is already back.';
+        }
+        if ($most === 0) {
+            return 'The library gives more time at the desk only.';
+        }
+        if ((int) $m['blocked'] === 1 || (int) $m['late_loans'] >= max(1, $this->settings->int('block_after_late'))) {
+            return 'Your account can\'t extend books right now. Please visit the library desk.';
+        }
+        if ((string) $m['valid_till'] < today()) {
+            return 'Your card ran out on ' . nice_date((string) $m['valid_till']) . '. Ask to renew it first.';
+        }
+        if ((string) $loan['due_on'] < today()) {
+            return 'This book is late, so it can\'t be extended online. Please bring it back, or ask at the desk.';
+        }
+        if ((int) $loan['online_extended'] >= $most) {
+            return $most === 1 ? 'You already added a week to this book.' : 'You already added the most weeks allowed for this book.';
+        }
+        if ((int) $this->db->value("SELECT COUNT(*) FROM holds WHERE book_id = ? AND member_id <> ? AND status IN ('waiting', 'ready')", [$loan['book_id'], $m['id']]) > 0) {
+            return 'Someone is waiting for this book, so it can\'t be extended.';
+        }
+        return null;
+    }
+
+    /** The member adds one week to their own loan. @return string the new due date */
+    public function extendOnline(int $loanId, int $memberId): string
+    {
+        return $this->db->transaction(function () use ($loanId, $memberId) {
+            $loan = $this->loan($loanId);
+            if (!$loan || (int) $loan['member_id'] !== $memberId) {
+                throw new RuleError('That book is not on your card.');
+            }
+            $m = $this->member($memberId) ?? throw new RuleError('That member is not in the library.');
+            if ($reason = $this->cannotExtendOnline($loan, $m)) {
+                throw new RuleError($reason);
+            }
+            $due = date('Y-m-d', strtotime(max((string) $loan['due_on'], today()) . ' +' . self::ONLINE_EXTEND_DAYS . ' days'));
+            $this->db->run('UPDATE loans SET due_on = ?, extended = extended + 1, online_extended = online_extended + 1 WHERE id = ?', [$due, $loanId]);
+            return $due;
+        });
+    }
+
+    /**
+     * What a member sees about a book. Never who has it: only whether it is
+     * on the shelf, lent out (and until when), kept for someone, or theirs.
+     *
+     * @return array{key: string, label: string}
+     */
+    public static function bookStatusFor(array $book, int $memberId): array
+    {
+        if (!empty($book['loan_id']) && (int) $book['member_id'] === $memberId) {
+            return ['key' => 'mine', 'label' => 'With you · back by ' . nice_date((string) $book['due_on'], false)];
+        }
+        if (!empty($book['loan_id'])) {
+            $back = (string) $book['due_on'] >= today() ? ' · due back ' . nice_date((string) $book['due_on'], false) : '';
+            return ['key' => 'lent', 'label' => 'Lent out' . $back];
+        }
+        if (!empty($book['hold_id']) && (int) $book['hold_member_id'] === $memberId) {
+            return ['key' => 'held', 'label' => 'Kept for you till ' . nice_date((string) $book['hold_keep_till'], false)];
+        }
+        if (!empty($book['hold_id'])) {
+            return ['key' => 'expiring', 'label' => 'On hold for someone'];
+        }
+        return ['key' => 'shelf', 'label' => 'On the shelf'];
+    }
+
+    /* ---------------------------------------------------------------- Holds */
+
+    /**
+     * A member reserves a book that is lent out (or kept for someone else).
+     * When it comes back, the first person in the queue gets a message and the
+     * book is kept for them at the desk for a few days.
+     *
+     * @return int their place in the queue (1 = next)
+     */
+    public function placeHold(int $memberId, int $bookId): int
+    {
+        return $this->db->transaction(function () use ($memberId, $bookId) {
+            $this->tidyHolds();
+            $m = $this->member($memberId) ?? throw new RuleError('That member is not in the library.');
+            $book = $this->book($bookId) ?? throw new RuleError('That book is not in the library.');
+            if (($m['status'] ?? 'active') === 'inactive' || (int) $m['blocked'] === 1) {
+                throw new RuleError('Your account can\'t hold books right now. Please visit the library desk.');
+            }
+            if ((string) $m['valid_till'] < today()) {
+                throw new RuleError('Your card ran out on ' . nice_date((string) $m['valid_till']) . '. Ask to renew it first.');
+            }
+            if (!empty($book['loan_id']) && (int) $book['member_id'] === $memberId) {
+                throw new RuleError('You have this book already.');
+            }
+            if (empty($book['loan_id']) && empty($book['hold_id'])) {
+                throw new RuleError('This book is on the shelf. Come to the library to borrow it.');
+            }
+            if ($this->db->value("SELECT id FROM holds WHERE book_id = ? AND member_id = ? AND status IN ('waiting', 'ready')", [$bookId, $memberId])) {
+                throw new RuleError('You already have this book on hold.');
+            }
+            $most = max(1, $this->settings->int('holds_per_member'));
+            if ((int) $this->db->value("SELECT COUNT(*) FROM holds WHERE member_id = ? AND status IN ('waiting', 'ready')", [$memberId]) >= $most) {
+                throw new RuleError('You can hold up to ' . plural($most, 'book') . ' at a time. Cancel one to hold this.');
+            }
+            $id = $this->db->insert('holds', ['book_id' => $bookId, 'member_id' => $memberId, 'status' => 'waiting', 'created_at' => now()]);
+            return $this->queuePlace($id);
+        });
+    }
+
+    /** Where a waiting hold is in its book's queue (1 = next). */
+    public function queuePlace(int $holdId): int
+    {
+        $h = $this->db->one('SELECT book_id, id FROM holds WHERE id = ?', [$holdId]);
+        if (!$h) {
+            return 0;
+        }
+        return 1 + (int) $this->db->value("SELECT COUNT(*) FROM holds WHERE book_id = ? AND status = 'waiting' AND id < ?", [$h['book_id'], $h['id']]);
+    }
+
+    /**
+     * Cancel a hold: by its member (pass their id) or by staff (pass null).
+     * A book that was kept for them goes to the next person in the queue.
+     */
+    public function cancelHold(int $holdId, ?int $memberId): array
+    {
+        $hold = $this->db->one(
+            "SELECT h.*, b.title, m.name AS member_name FROM holds h JOIN books b ON b.id = h.book_id JOIN members m ON m.id = h.member_id
+             WHERE h.id = ? AND h.status IN ('waiting', 'ready')",
+            [$holdId]
+        );
+        if (!$hold || ($memberId !== null && (int) $hold['member_id'] !== $memberId)) {
+            throw new RuleError('That hold was not found. It may have ended already.');
+        }
+        $this->db->transaction(function () use ($hold, $memberId) {
+            $this->closeHold((int) $hold['id'], 'cancelled');
+            if ($memberId === null) {
+                $this->notify((int) $hold['member_id'], 'The library cancelled your hold on "' . $hold['title'] . '".');
+            }
+        });
+        return $hold;
+    }
+
+    /** End a hold and, if the book was kept for that person, keep it for the next one. */
+    private function closeHold(int $holdId, string $status): void
+    {
+        $hold = $this->db->one('SELECT * FROM holds WHERE id = ?', [$holdId]);
+        if (!$hold) {
+            return;
+        }
+        $this->db->run('UPDATE holds SET status = ?, closed_at = ? WHERE id = ?', [$status, now(), $holdId]);
+        if ($hold['status'] === 'ready') {
+            $this->promoteHold((int) $hold['book_id']);
+        }
+    }
+
+    /**
+     * When a book is on the shelf and people are waiting for it, keep it for
+     * the first of them and tell them in the app.
+     */
+    private function promoteHold(int $bookId): void
+    {
+        $busy = $this->db->value(
+            "SELECT 1 FROM books b WHERE b.id = ? AND (
+                EXISTS (SELECT 1 FROM loans l WHERE l.book_id = b.id AND l.returned_at IS NULL)
+                OR EXISTS (SELECT 1 FROM holds h WHERE h.book_id = b.id AND h.status = 'ready'))",
+            [$bookId]
+        );
+        if ($busy) {
+            return;
+        }
+        $next = $this->db->one(
+            "SELECT h.id, h.member_id, b.title FROM holds h JOIN books b ON b.id = h.book_id JOIN members m ON m.id = h.member_id
+             WHERE h.book_id = ? AND h.status = 'waiting' AND m.status = 'active' ORDER BY h.id ASC LIMIT 1",
+            [$bookId]
+        );
+        if (!$next) {
+            return;
+        }
+        $days = max(1, $this->settings->int('hold_keep_days'));
+        $till = date('Y-m-d', strtotime('+' . $days . ' days'));
+        $this->db->run("UPDATE holds SET status = 'ready', ready_at = ?, keep_till = ? WHERE id = ?", [now(), $till, $next['id']]);
+        $this->notify(
+            (int) $next['member_id'],
+            '"' . $next['title'] . '" is back. The library is keeping it for you until ' . nice_date($till) . '. Collect it at the desk.'
+        );
+    }
+
+    /**
+     * Books kept too long go to the next person. Railway and most shared hosts
+     * have no cron for the app, so this runs on the pages that show holds.
+     */
+    public function tidyHolds(): void
+    {
+        $gone = $this->db->all(
+            "SELECT h.id, h.member_id, b.title FROM holds h JOIN books b ON b.id = h.book_id WHERE h.status = 'ready' AND h.keep_till < ?",
+            [today()]
+        );
+        foreach ($gone as $h) {
+            $this->db->transaction(function () use ($h) {
+                $this->closeHold((int) $h['id'], 'expired');
+                $this->notify((int) $h['member_id'], 'Your hold on "' . $h['title'] . '" ended because it was not collected in time.');
+            });
+        }
+    }
+
+    /** People waiting for a book, first in line first. @return list<array<string, mixed>> */
+    public function bookHolds(int $bookId): array
+    {
+        return $this->db->all(
+            "SELECT h.*, m.name AS member_name, m.card_no, m.photo FROM holds h JOIN members m ON m.id = h.member_id
+             WHERE h.book_id = ? AND h.status IN ('waiting', 'ready') ORDER BY CASE h.status WHEN 'ready' THEN 0 ELSE 1 END, h.id ASC",
+            [$bookId]
+        );
+    }
+
+    /** A member's holds, with each one's place in its queue. @return list<array<string, mixed>> */
+    public function memberHolds(int $memberId): array
+    {
+        $rows = $this->db->all(
+            "SELECT h.*, b.title, b.author, b.cover FROM holds h JOIN books b ON b.id = h.book_id
+             WHERE h.member_id = ? AND h.status IN ('waiting', 'ready') ORDER BY CASE h.status WHEN 'ready' THEN 0 ELSE 1 END, h.id ASC",
+            [$memberId]
+        );
+        foreach ($rows as &$r) {
+            $r['place'] = $r['status'] === 'waiting' ? $this->queuePlace((int) $r['id']) : 0;
+        }
+        return $rows;
+    }
+
+    /* -------------------------------------------------------------- Notices */
+
+    /** A message for the member, shown in their app (there is no SMS for these). */
+    public function notify(int $memberId, string $body): void
+    {
+        $this->db->insert('notices', ['member_id' => $memberId, 'body' => mb_substr($body, 0, 500), 'created_at' => now()]);
+    }
+
+    /** @return list<array<string, mixed>> */
+    public function notices(int $memberId, int $limit = 30): array
+    {
+        return $this->db->all('SELECT * FROM notices WHERE member_id = ? ORDER BY id DESC LIMIT ' . max(1, $limit), [$memberId]);
+    }
+
+    public function unreadNotices(int $memberId): int
+    {
+        return (int) $this->db->value('SELECT COUNT(*) FROM notices WHERE member_id = ? AND read_at IS NULL', [$memberId]);
+    }
+
+    public function markNoticesRead(int $memberId): void
+    {
+        $this->db->run('UPDATE notices SET read_at = ? WHERE member_id = ? AND read_at IS NULL', [now(), $memberId]);
     }
 
     /* ---------------------------------------------------------------- Staff */

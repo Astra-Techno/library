@@ -23,6 +23,11 @@ final class LendController extends Controller
             return Response::redirect(url('/lend', ['member' => $memberId ?: null, 'book' => $hit['id']]));
         }
 
+        // So does a library card number (typed, or scanned from the member's phone).
+        if ($mq !== '' && !$memberId && ($card = $this->lib->memberByCard($mq))) {
+            return Response::redirect(url('/lend', ['member' => $card['id'], 'book' => $bookId ?: null]));
+        }
+
         $member = $memberId ? $this->lib->member($memberId) : null;
         $book = $bookId ? $this->lib->book($bookId) : null;
 
@@ -71,6 +76,9 @@ final class LendController extends Controller
     public function giveBack(Request $r, int $id): Response
     {
         $loan = $this->lib->returnLoan($id, $this->staffId());
+        if (!empty($loan['kept_for'])) {
+            return $this->app->done($r, '"' . $loan['title'] . '" is back. Keep it at the desk for ' . $loan['kept_for'] . ', who has it on hold.', null, ['kept_for' => $loan['kept_for']]);
+        }
         return $this->app->done($r, '"' . $loan['title'] . '" is back on the shelf.');
     }
 

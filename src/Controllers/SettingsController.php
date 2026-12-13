@@ -18,6 +18,7 @@ final class SettingsController extends Controller
             'nav' => 'settings',
             'staff' => $this->app->auth()->isAdmin() ? $this->lib->staff() : [],
             'joinUrl' => $this->joinUrl($r),
+            'memberUrl' => $this->joinUrl($r, '/login?as=member'),
         ]);
     }
 
@@ -29,15 +30,15 @@ final class SettingsController extends Controller
         return $this->app->done($r, $on ? 'People can join the library online.' : 'Online sign-up is turned off.', url('/settings'));
     }
 
-    /** The full address of the sign-up page, to share or print as a QR code. */
-    private function joinUrl(Request $r): string
+    /** The full address of a public page (the sign-up page by default), to share or print as a QR code. */
+    private function joinUrl(Request $r, string $path = '/join'): string
     {
         $host = $r->headers['x-forwarded-host'] ?? $r->headers['host'] ?? '';
         if ($host === '' || !preg_match('/^[A-Za-z0-9.\-]+(:\d+)?$/', $host)) {
-            return url('/join');
+            return url($path);
         }
         $https = ($r->headers['x-forwarded-proto'] ?? '') === 'https' || (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
-        return ($https ? 'https://' : 'http://') . $host . url('/join');
+        return ($https ? 'https://' : 'http://') . $host . url($path);
     }
 
     public function saveRules(Request $r): Response
@@ -64,6 +65,22 @@ final class SettingsController extends Controller
         $s->set('library_name', $name);
         foreach (array_keys($ints) as $key) {
             $s->set($key, (string) (int) $r->str($key));
+        }
+        // Rules for the member app. Older forms without them keep what is set.
+        $memberRules = ['online_extensions' => [0, 5], 'holds_per_member' => [1, 20], 'hold_keep_days' => [1, 14]];
+        foreach ($memberRules as $key => [$min, $max]) {
+            if ($r->input($key) === null) {
+                continue;
+            }
+            $v = $r->str($key);
+            if (!ctype_digit($v) || (int) $v < $min || (int) $v > $max) {
+                throw new RuleError('Please use a number from ' . $min . ' to ' . $max . ' for every rule.');
+            }
+        }
+        foreach (array_keys($memberRules) as $key) {
+            if ($r->input($key) !== null) {
+                $s->set($key, (string) (int) $r->str($key));
+            }
         }
         $s->set('sms_on_lend', $r->str('sms_on_lend') === '1' ? '1' : '0');
         return $this->app->done($r, 'Library rules saved.', url('/settings'));

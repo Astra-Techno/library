@@ -11,6 +11,7 @@ final class HomeController extends Controller
 {
     public function index(Request $r): Response
     {
+        $this->lib->tidyHolds();
         return $this->view('home', [
             'title' => 'Home',
             'nav' => 'home',
@@ -27,6 +28,10 @@ final class HomeController extends Controller
         // A barcode scan that matches exactly one book goes straight to it.
         if ($q !== '' && ($book = $this->lib->bookByBarcode($q))) {
             return Response::redirect(url('/books/' . $book['id']));
+        }
+        // So does a member's library card number, scanned from their phone or typed.
+        if ($q !== '' && ($m = $this->lib->memberByCard($q))) {
+            return Response::redirect(url('/members/' . $m['id']));
         }
         return $this->view('search', ['title' => 'Search', 'nav' => 'home', 'q' => $q, 'hits' => $hits]);
     }
