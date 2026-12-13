@@ -45,6 +45,18 @@ Open http://127.0.0.1:8000. The first screen asks for the library's name and the
 php bin/seed.php
 ```
 
+It adds 12 sample books with covers and five sample members, with books out, one late, a hold, a book kept for its holder and a card renewal request. It only adds, never changes or removes what's there, and runs once. Sample members sign in on the member side with:
+
+| Member | Phone | PIN |
+| --- | --- | --- |
+| Asha Sample | 9000000001 | 1111 |
+| Bala Sample | 9000000002 | 2222 |
+| Chitra Sample | 9000000003 | 3333 |
+| Deepak Sample | 9000000004 | 4444 |
+| Ezhil Sample | 9000000005 | none, to try setting one at the desk |
+
+On Railway, set the variable `SEED_SAMPLE_DATA=1`; the next start adds the sample set (after the setup screen is done).
+
 ## Put it on a server (cPanel or any shared host)
 
 1. Upload the folder, for example to `/home/you/library`.
