@@ -5,6 +5,8 @@
  * Copied to config.php inside the image; settings come from environment variables.
  *   LIBRARY_DB_PATH  where the SQLite file lives, e.g. /data/library.sqlite on a volume
  *   LIBRARY_DEBUG    set to 1 to show PHP errors in the browser
+ *   LIBRARY_PUSH_SUBJECT  optional: a mailto: or https: address the phone alert services can reach you at
+ *   LIBRARY_DAILY_HOUR    optional: hour of the day (0 to 23) for the daily reminders, 9 by default
  */
 
 return [
@@ -13,4 +15,6 @@ return [
         'path' => getenv('LIBRARY_DB_PATH') ?: __DIR__ . '/storage/library.sqlite',
     ],
     'debug' => getenv('LIBRARY_DEBUG') === '1',
+    'push' => ['subject' => getenv('LIBRARY_PUSH_SUBJECT') ?: ''],
+    'daily_hour' => (int) (getenv('LIBRARY_DAILY_HOUR') ?: 9),
 ];

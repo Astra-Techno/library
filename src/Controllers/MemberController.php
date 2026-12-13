@@ -83,6 +83,7 @@ final class MemberController extends Controller
             'current' => $this->lib->memberLoans($id, true),
             'history' => $this->lib->memberLoans($id, false, 20),
             'holds' => $this->lib->memberHolds($id),
+            'pushPhones' => $this->app->push()->count($id),
         ]);
     }
 

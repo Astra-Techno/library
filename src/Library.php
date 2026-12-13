@@ -16,13 +16,14 @@ final class Library
         private Sms $sms,
         private Covers $covers,
         private Covers $photos,
+        private ?Push $push = null,
     ) {
     }
 
     /* ---------------------------------------------------------------- Books */
 
     /** Books with their open loan, and the hold that keeps a returned book aside for someone. */
-    private const BOOK_SELECT = 'SELECT b.*, l.id AS loan_id, l.due_on, l.lent_at, l.member_id, m.name AS member_name, m.card_no AS member_card,
+    private const BOOK_SELECT = 'SELECT b.*, l.id AS loan_id, l.due_on, l.lent_at, l.member_id, m.name AS member_name, m.card_no AS member_card, m.phone AS member_phone,
         h.id AS hold_id, h.member_id AS hold_member_id, h.keep_till AS hold_keep_till, hm.name AS hold_member_name,
         (SELECT COUNT(*) FROM holds w WHERE w.book_id = b.id AND w.status = \'waiting\') AS holds_waiting
         FROM books b
@@ -805,6 +806,132 @@ final class Library
             'nudge',
             $loanId
         );
+    }
+
+    /* ------------------------------------------------------ Free reminders */
+
+    /**
+     * Due and late books for the member's home screen.
+     * "Soon" is due today or within the reminder days set in the rules (at least tomorrow).
+     *
+     * @return array{late: list<array<string, mixed>>, soon: list<array<string, mixed>>}
+     */
+    public function memberAlerts(int $memberId): array
+    {
+        $until = date('Y-m-d', strtotime('+' . max(1, $this->settings->int('reminder_days_before')) . ' days'));
+        $open = $this->db->all(
+            'SELECT l.id, l.book_id, l.due_on, b.title FROM loans l JOIN books b ON b.id = l.book_id
+             WHERE l.member_id = ? AND l.returned_at IS NULL AND l.due_on <= ? ORDER BY l.due_on, l.id',
+            [$memberId, $until]
+        );
+        $today = today();
+        return [
+            'late' => array_values(array_filter($open, static fn ($l) => $l['due_on'] < $today)),
+            'soon' => array_values(array_filter($open, static fn ($l) => $l['due_on'] >= $today)),
+        ];
+    }
+
+    /**
+     * Push "due soon" and "late" alerts to members' phones. Run once a day
+     * (bin/daily.php). Each loan gets one due alert per due date, and a late
+     * alert when it becomes late and then once a week while it stays late.
+     * A member with several books gets one message, not one per book.
+     *
+     * @return int members reached on at least one phone
+     */
+    public function pushReminders(): int
+    {
+        if ($this->push === null || !Push::available()) {
+            return 0;
+        }
+        $before = max(0, $this->settings->int('reminder_days_before'));
+        $dueDay = date('Y-m-d', strtotime('+' . $before . ' days'));
+        $weekAgo = date('Y-m-d', strtotime('-6 days'));
+        $today = today();
+        $phones = 'EXISTS (SELECT 1 FROM push_subscriptions p WHERE p.member_id = l.member_id)';
+        $active = "JOIN members m ON m.id = l.member_id AND m.status = 'active'";
+
+        $due = $this->db->all(
+            "SELECT l.id, l.member_id, l.due_on, b.title FROM loans l JOIN books b ON b.id = l.book_id $active
+             WHERE l.returned_at IS NULL AND l.due_on = ? AND $phones
+             AND NOT EXISTS (SELECT 1 FROM push_log g WHERE g.loan_id = l.id AND g.kind = 'due' AND g.due_on = l.due_on)
+             ORDER BY l.member_id, l.id",
+            [$dueDay]
+        );
+        $late = $this->db->all(
+            "SELECT l.id, l.member_id, l.due_on, b.title FROM loans l JOIN books b ON b.id = l.book_id $active
+             WHERE l.returned_at IS NULL AND l.due_on < ? AND $phones
+             AND NOT EXISTS (SELECT 1 FROM push_log g WHERE g.loan_id = l.id AND g.kind = 'late' AND g.due_on = l.due_on AND g.sent_on > ?)
+             ORDER BY l.member_id, l.due_on, l.id",
+            [$today, $weekAgo]
+        );
+
+        $reached = [];
+        foreach (['due' => $due, 'late' => $late] as $kind => $loans) {
+            $byMember = [];
+            foreach ($loans as $l) {
+                $byMember[(int) $l['member_id']][] = $l;
+            }
+            foreach ($byMember as $memberId => $list) {
+                $sent = $this->push->toMember($memberId, $this->pushMessage($kind, $list));
+                if ($sent > 0) {
+                    $reached[$memberId] = true;
+                }
+                // Logged even when no phone took it: a phone that is gone must not be retried all day.
+                foreach ($list as $l) {
+                    $this->db->insert('push_log', ['loan_id' => $l['id'], 'kind' => $kind, 'due_on' => $l['due_on'], 'sent_on' => $today]);
+                }
+            }
+        }
+        return count($reached);
+    }
+
+    /**
+     * The words of a push alert for one member's books.
+     * @param list<array<string, mixed>> $loans
+     * @return array{title: string, body: string, url: string, tag: string}
+     */
+    public function pushMessage(string $kind, array $loans): array
+    {
+        $titles = array_map(static fn ($l) => '"' . mb_strimwidth((string) $l['title'], 0, 50, '...') . '"', $loans);
+        $n = count($loans);
+        $list = $n === 1 ? $titles[0] : ($n === 2 ? $titles[0] . ' and ' . $titles[1] : $titles[0] . ', ' . $titles[1] . ' and ' . plural($n - 2, 'more book'));
+        if ($kind === 'late') {
+            $title = $n === 1 ? 'A library book is late' : plural($n, 'library book') . ' are late';
+            $body = $n === 1
+                ? sprintf('%s was due on %s. Please bring it back soon.', $list, nice_date((string) $loans[0]['due_on']))
+                : sprintf('%s are past their due date. Please bring them back soon.', $list);
+        } else {
+            $when = due_words((string) $loans[0]['due_on']);
+            $title = $n === 1 ? 'Book due back ' . $when : plural($n, 'book') . ' due back ' . $when;
+            $body = sprintf('%s %s due back %s.', $list, $n === 1 ? 'is' : 'are', $when);
+            if ((int) $this->settings->int('online_extensions') > 0) {
+                $body .= ' Need more time? Add a week in the app.';
+            }
+        }
+        $base = $this->settings->get('push_base');
+        return [
+            'title' => $this->settings->get('library_name') . ': ' . $title,
+            'body' => $body,
+            'url' => $base . '/me',
+            'tag' => 'library-' . $kind,
+        ];
+    }
+
+    /**
+     * A reminder the desk sends from its own WhatsApp, written as from the library.
+     * @param array<string, mixed> $loan with title and due_on
+     */
+    public function whatsAppText(array $loan, string $memberName): string
+    {
+        $first = explode(' ', trim($memberName))[0];
+        $title = '"' . mb_strimwidth((string) $loan['title'], 0, 80, '...') . '"';
+        $due = (string) $loan['due_on'];
+        $lib = $this->settings->get('library_name');
+        if ($due < today()) {
+            return sprintf("Hello %s, this is %s. The book %s was due back on %s. Please bring it back when you can. Thank you!", $first, $lib, $title, nice_date($due));
+        }
+        return sprintf("Hello %s, this is %s. A reminder that the book %s is due back %s. Thank you!", $first, $lib, $title, due_words($due, true));
     }
 
     /* ------------------------------------------------- The member's own app */

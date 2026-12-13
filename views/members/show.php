@@ -1,5 +1,5 @@
 <?php
-/** @var array $m @var array $status @var array $current @var array $history @var array $holds */
+/** @var array $m @var array $status @var array $current @var array $history @var array $holds @var int $pushPhones */
 $here = url('/members/' . $m['id']);
 $problem = $lib->cannotBorrow($m);
 $inactive = ($m['status'] ?? 'active') === 'inactive';
@@ -19,7 +19,8 @@ $inactive = ($m['status'] ?? 'active') === 'inactive';
 <div>
   <dl class="facts card">
     <div><dt>Card</dt><dd><?= e($m['card_no']) ?></dd></div>
-    <div><dt>Phone</dt><dd><a href="tel:<?= e($m['phone']) ?>"><?= e($m['phone']) ?></a></dd></div>
+    <div><dt>Phone</dt><dd><a href="tel:<?= e($m['phone']) ?>"><?= e($m['phone']) ?></a><a class="wa-inline" href="<?= e(whatsapp_url((string) $m['phone'])) ?>" target="_blank" rel="noopener" aria-label="Open a WhatsApp chat with <?= e($m['name']) ?>">WhatsApp</a></dd></div>
+    <div><dt>App reminders</dt><dd><?= $pushPhones > 0 ? 'On, ' . e(plural($pushPhones, 'phone')) : 'Off' ?></dd></div>
     <div><dt>Valid till</dt><dd class="<?= (string) $m['valid_till'] < today() ? 'is-late' : '' ?>"><?= e(nice_date((string) $m['valid_till'])) ?></dd></div>
     <?php if (!empty($m['note'])): ?><div><dt>Note</dt><dd><?= e($m['note']) ?></dd></div><?php endif; ?>
   </dl>
@@ -89,8 +90,9 @@ $inactive = ($m['status'] ?? 'active') === 'inactive';
       <p class="muted">No books right now.</p>
     <?php else: ?>
     <ul class="list">
-      <?php foreach ($current as $l): $late = days_between((string) $l['due_on'], today()); ?>
-      <li class="swipe can-swipe">
+      <?php foreach ($current as $l): $late = days_between((string) $l['due_on'], today()); $remind = $late > 0 || -$late <= max(1, $settings->int('reminder_days_before')); ?>
+      <li class="tool-item">
+      <div class="swipe can-swipe">
         <a class="row" href="<?= e(url('/books/' . $l['book_id'])) ?>" data-sheet>
           <span class="row-main">
             <span class="row-title"><?= e($l['title']) ?></span>
@@ -103,6 +105,12 @@ $inactive = ($m['status'] ?? 'active') === 'inactive';
           <?= csrf_field() ?><input type="hidden" name="back" value="<?= e($here) ?>">
           <button type="submit" aria-label="Mark &quot;<?= e($l['title']) ?>&quot; as returned"><?= icon('check', 22) ?><span>Returned</span></button>
         </form>
+      </div>
+      <?php if ($remind): ?>
+      <div class="row-tools row-tools-flat">
+        <a class="btn btn-wa btn-sm" href="<?= e(whatsapp_url((string) $m['phone'], $lib->whatsAppText($l, (string) $m['name']))) ?>" target="_blank" rel="noopener" aria-label="Remind <?= e($m['name']) ?> on WhatsApp about &quot;<?= e($l['title']) ?>&quot;"><?= icon('message', 18) ?>Remind on WhatsApp</a>
+      </div>
+      <?php endif; ?>
       </li>
       <?php endforeach; ?>
     </ul>

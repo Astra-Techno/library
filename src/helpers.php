@@ -34,6 +34,33 @@ function csrf_field(): string
     return '<input type="hidden" name="_token" value="' . e(\Library\Csrf::token()) . '">';
 }
 
+/**
+ * "today", "tomorrow" or "on Sun, 27 Dec", for a due date.
+ * With $long, a far date reads "on Sunday, 27 December" and near ones add it too.
+ */
+function due_words(string $date, bool $long = false): string
+{
+    $days = days_between(today(), $date);
+    $word = $days === 0 ? 'today' : ($days === 1 ? 'tomorrow' : '');
+    if ($word === '') {
+        return 'on ' . ($long ? long_date($date) : nice_date($date));
+    }
+    return $long ? $word . ' (' . nice_date($date) . ')' : $word;
+}
+
+/**
+ * A wa.me link that opens WhatsApp with the message typed out, ready to send.
+ * Free: the desk presses Send on its own phone. Numbers without a country code get +91.
+ */
+function whatsapp_url(string $phone, string $text = ''): string
+{
+    $digits = preg_replace('/\D+/', '', $phone) ?? '';
+    if (strlen($digits) === 10 && !str_starts_with(trim($phone), '+')) {
+        $digits = '91' . $digits;
+    }
+    return 'https://wa.me/' . $digits . ($text !== '' ? '?text=' . rawurlencode($text) : '');
+}
+
 /** Two-letter initials for avatars. */
 function initials(string $name): string
 {

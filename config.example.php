@@ -37,6 +37,17 @@ return [
         'driver' => 'log',
     ],
 
+    // Free reminders on members' phones (web push). Nothing to sign up for.
+    // 'subject' is how the push services (Google, Apple, Mozilla) can reach you
+    // if something goes wrong: a mailto: or https: address. Without it the
+    // app's own https address is used.
+    'push' => [
+        // 'subject' => 'mailto:you@example.com',
+    ],
+
+    // Hour of the day (0 to 23) that bin/daily.php --if-due sends reminders.
+    'daily_hour' => 9,
+
     // Show PHP errors in the browser. Keep false on a live site.
     'debug' => false,
 ];
