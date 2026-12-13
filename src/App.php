@@ -25,6 +25,7 @@ final class App
     private Covers $covers;
     private Covers $photos;
     private Library $lib;
+    private Push $push;
     private Router $router;
 
     /** @param array<string, mixed> $config */
@@ -39,7 +40,8 @@ final class App
         $this->sms = new Sms($this->db, (array) ($config['sms'] ?? []));
         $this->covers = new Covers(self::storeDir($config, 'covers_path', 'covers'), $config['cover_download'] ?? null);
         $this->photos = new Covers(self::storeDir($config, 'photos_path', 'photos'), null, 'a photo of a face');
-        $this->lib = new Library($this->db, $this->settings, $this->sms, $this->covers, $this->photos);
+        $this->push = new Push($this->db, $this->settings, (array) ($config['push'] ?? []), $config['push_transport'] ?? null);
+        $this->lib = new Library($this->db, $this->settings, $this->sms, $this->covers, $this->photos, $this->push);
         $this->router = new Router();
         $this->routes();
     }
@@ -54,6 +56,8 @@ final class App
     public function auth(): Auth { return $this->auth; }
     public function sms(): Sms { return $this->sms; }
     public function lib(): Library { return $this->lib; }
+    /** Free reminders on members' phones (web push). */
+    public function push(): Push { return $this->push; }
     public function covers(): Covers { return $this->covers; }
     /** Members' profile pictures, stored the same way as book covers, in their own folder. */
     public function photos(): Covers { return $this->photos; }
@@ -155,6 +159,9 @@ final class App
         $r->post('/me/photo', [$mine, 'savePhoto']);
         $r->get('/me/photo', [$mine, 'photo']);
         $r->post('/me/pin', [$mine, 'changePin']);
+        $r->post('/me/push', [$mine, 'pushOn']);
+        $r->post('/me/push/off', [$mine, 'pushOff']);
+        $r->post('/me/push/test', [$mine, 'pushTest']);
 
         $r->get('/settings', [$set, 'index']);
         $r->post('/settings/rules', [$set, 'saveRules']);

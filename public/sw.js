@@ -1,7 +1,8 @@
 /* Library service worker: lets the app install on phones and open quickly.
    Pages always come from the server (data must be current); styles, scripts and
-   icons are cached; with no connection a friendly offline page is shown. */
-const VERSION = 'library-v3';
+   icons are cached; with no connection a friendly offline page is shown.
+   It also shows the library's reminders (web push) and opens the app when one is tapped. */
+const VERSION = 'library-v4';
 const SCOPE = self.registration.scope; // ends with '/'
 const SHELL = ['offline.html', 'assets/app.css', 'assets/app.js', 'icons/icon.svg', 'icons/icon-192.png', 'manifest.webmanifest']
   .map((p) => new URL(p, SCOPE).toString());
@@ -42,4 +43,36 @@ self.addEventListener('fetch', (event) => {
       })
     );
   }
+});
+
+/* Reminders from the library: "book due tomorrow", "book is late". */
+self.addEventListener('push', (event) => {
+  let data = {};
+  try { data = event.data ? event.data.json() : {}; } catch { data = { body: event.data ? event.data.text() : '' }; }
+  const target = new URL(data.url || 'me', SCOPE);
+  const url = target.origin === self.location.origin ? target.toString() : new URL('me', SCOPE).toString();
+  event.waitUntil(self.registration.showNotification(data.title || 'Library', {
+    body: data.body || '',
+    icon: new URL('icons/icon-192.png', SCOPE).toString(),
+    badge: new URL('icons/icon-192.png', SCOPE).toString(),
+    tag: data.tag || 'library',
+    renotify: true,
+    data: { url },
+  }));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const url = (event.notification.data && event.notification.data.url) || new URL('me', SCOPE).toString();
+  event.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const w of wins) {
+      if (new URL(w.url).origin === self.location.origin) {
+        await w.focus();
+        if ('navigate' in w) await w.navigate(url).catch(() => {});
+        return;
+      }
+    }
+    await self.clients.openWindow(url);
+  })());
 });

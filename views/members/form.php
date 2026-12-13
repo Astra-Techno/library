@@ -27,7 +27,7 @@ $months = max(1, $settings->int('card_valid_months'));
       <span class="prefix" aria-hidden="true">+91</span>
       <input id="phone" name="phone" type="tel" value="<?= e($phone) ?>" required maxlength="16" inputmode="tel" autocomplete="off" aria-describedby="phone-hint">
     </div>
-    <p class="hint" id="phone-hint">Reminders for due books go to this number by SMS. For another country, start with + and the code.</p>
+    <p class="hint" id="phone-hint">The desk can send due-date reminders to this number on WhatsApp. For another country, start with + and the code.</p>
   </div>
 
   <div class="field">

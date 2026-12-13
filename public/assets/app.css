@@ -551,3 +551,27 @@ img.avatar { object-fit: cover; background: var(--field); padding: 0; }
 .libcard-row strong { font-size: 20px; letter-spacing: 1px; }
 .libcard-code { background: #fff; border-radius: 12px; padding: 12px; }
 .barcode { width: 100%; height: 88px; }
+
+/* ------------------------------------------------------------ Reminders */
+/* Due and late books on the member's home, and turning on alerts for this phone */
+.notice-stack { display: flex; flex-direction: column; gap: 8px; margin-top: 18px; }
+.notice-stack .notice { margin-top: 0; }
+.notice-late { background: var(--late-soft); }
+.notice-late .notice-ic { color: var(--late); }
+.notice-late .row-sub { color: #7C2D07; }
+.push { display: flex; flex-direction: column; gap: 12px; margin-top: 18px; }
+.push-head { display: flex; align-items: flex-start; gap: 12px; }
+.push-head .notice-ic { background: var(--blue-soft); }
+.push-head .hint { margin: 2px 0 0; }
+.push > .hint { margin: 0; }
+.push-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.push-actions .btn[hidden] { display: none; }
+.push[hidden] { display: none; }
+
+/* WhatsApp: the desk sends a reminder from its own phone */
+.btn-wa { background: #E7F7EE; color: #0B6B3A; }
+.btn-wa:hover { background: #D5F0E1; }
+.row-tools { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 16px 12px 68px; background: var(--surface); }
+.row-tools-flat { padding-left: 16px; }
+.tool-item.is-gone { animation: rowGone .35s ease forwards; }
+.wa-inline { margin-left: 8px; font-weight: 600; text-decoration: none; color: #0B6B3A; }

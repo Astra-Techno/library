@@ -45,6 +45,9 @@ $here = url('/books/' . $book['id']);
         <button class="btn btn-secondary btn-block" type="submit"><?= icon('message', 20) ?>Send a reminder SMS</button>
       </form>
       <?php endif; ?>
+      <?php if (!empty($book['member_phone']) && days_between(today(), (string) $book['due_on']) <= max(1, $settings->int('reminder_days_before'))): ?>
+      <a class="btn btn-wa btn-block" href="<?= e(whatsapp_url((string) $book['member_phone'], $lib->whatsAppText($book, (string) $book['member_name']))) ?>" target="_blank" rel="noopener"><?= icon('message', 20) ?>Remind <?= e(explode(' ', (string) $book['member_name'])[0]) ?> on WhatsApp</a>
+      <?php endif; ?>
     <?php elseif (!empty($book['hold_id'])): ?>
       <p class="alert alert-info">Kept for <?= e($book['hold_member_name']) ?> until <?= e(nice_date((string) $book['hold_keep_till'])) ?>. They have it on hold and got a message that it's back.</p>
       <a class="btn btn-primary btn-block" href="<?= e(url('/lend', ['book' => $book['id'], 'member' => $book['hold_member_id']])) ?>"><?= icon('arrow-right', 20) ?>Lend it to <?= e(explode(' ', (string) $book['hold_member_name'])[0]) ?></a>

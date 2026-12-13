@@ -1,6 +1,6 @@
 # Library
 
-A mobile-friendly library management app: lend books, take them back, look after members, and remind people by SMS. It installs on a phone like a normal app, and works on a desk computer too.
+A mobile-friendly library management app: lend books, take them back, look after members, and remind people for free with phone alerts and WhatsApp. It installs on a phone like a normal app, and works on a desk computer too.
 
 Built in plain PHP with no framework, so it runs on any shared hosting plan.
 
@@ -17,7 +17,11 @@ Built in plain PHP with no framework, so it runs on any shared hosting plan.
 - **Online sign-up:** people join at `/join` with their name, phone number and a PIN, and get a card number straight away, with no approval step. Staff see them under "Joined online", and any staff member can deactivate or reactivate an account; a deactivated member can't borrow. The admin can close the page in Settings, where the link to share is. The page limits sign-ups to 3 an hour from one address and 30 an hour in all, refuses a phone number that is already registered, and sends no SMS.
 - **Rules:** books per member, loan length, reminder timing, auto-block after late returns, card validity, and for the member app: weeks a member can add online (0 turns it off), holds per member, days a held book is kept. Set by an admin.
 - **Staff:** admins and librarians, each signs in with their phone number and a 4 to 6 digit PIN.
-- **SMS:** a message when a book is lent, a reminder before the due date and a late notice. Messages are logged until you plug in an SMS provider.
+- **Free reminders, no SMS bill:**
+  - **Phone alerts (web push):** members tap "Turn on reminders" in the member app (on their profile, or the first time they open it). They get an alert on the lock screen before a book is due (the "reminder days" rule, 1 day by default) and when it's late, then once a week while it stays late. Several books make one alert. Works on Android, desktop browsers, and on iPhone (iOS 16.4 or newer) once the app is added to the Home Screen; the app shows iPhone users how. Staff see on the member's page whether reminders are on.
+  - **WhatsApp from the desk:** the late list, the member's page and a late book's details have a "Remind on WhatsApp" button. It opens WhatsApp on the desk phone with the reminder typed out; staff press Send. No WhatsApp Business account or API.
+  - **In the app:** the member's home screen starts with a notice for late books and books due soon.
+- **SMS (optional):** a message when a book is lent, a reminder before the due date and a late notice. Messages are logged until you plug in an SMS provider.
 
 ## Tech stack, and why
 
@@ -72,9 +76,17 @@ Copy `config.example.php` to `config.php`, comment out the SQLite block and fill
 ### Daily reminders (cron)
 
 ```
-0 9 * * *   php /home/you/library/bin/daily.php      # due-tomorrow reminders and late notices
-*/5 * * * * php /home/you/library/bin/send-sms.php   # sends lend receipts and new member cards
+0 9 * * *   php /home/you/library/bin/daily.php      # phone alerts and SMS: due soon and late
+*/5 * * * * php /home/you/library/bin/send-sms.php   # sends lend receipts and new member cards (SMS only)
 ```
+
+Running `bin/daily.php` twice on a day is safe: nothing is sent twice. With `--if-due` it only runs once a day, after `daily_hour` (9 by default), so you can also call it every few minutes.
+
+### Phone alerts (web push)
+
+Nothing to sign up for and nothing to pay. The app makes its own key pair the first time it's needed and keeps it in the database. Needs HTTPS (phones only allow alerts from secure sites) and PHP's `openssl`, which almost every host has. Optionally set `'push' => ['subject' => 'mailto:you@example.com']` in `config.php`, so the push services (Google, Apple, Mozilla, Microsoft) can contact you; without it the app's own address is used.
+
+Messages are encrypted for each phone (RFC 8291) and signed with the library's key (VAPID, RFC 8292) in `src/Push.php`, with no packages. If you move to a new server, keep the database: a new key pair would mean members turn reminders on again.
 
 ### SMS provider
 
@@ -86,7 +98,7 @@ Until you add one, messages are written to `storage/logs/sms.log` and nothing is
 php tests/run.php
 ```
 
-The tests drive the real app against a throwaway SQLite file: setup, staff and member sign-in and lockout, CSRF, books, members, the member pages, holds, online extensions, renewal requests, every lending rule, returns, extensions, undo, reminders, staff roles, and that every screen renders without inline scripts or styles.
+The tests drive the real app against a throwaway SQLite file: setup, staff and member sign-in and lockout, CSRF, books, members, the member pages, holds, online extensions, renewal requests, every lending rule, returns, extensions, undo, reminders, phone alerts (checked against the RFC 8291 example and decrypted as a phone would), WhatsApp links, staff roles, and that every screen renders without inline scripts or styles.
 
 ## Folder layout
 
@@ -106,5 +118,6 @@ The `Dockerfile` runs the app with PHP's built-in web server on the port in `$PO
 1. Create a service from this repo. Railway finds the Dockerfile by itself.
 2. Add a volume mounted at `/data`, and set the variable `LIBRARY_DB_PATH=/data/library.sqlite`. The database, sign-in sessions, book pictures (in `/data/covers`) and member photos (in `/data/photos`) then survive restarts and redeploys.
 3. Generate a public domain and open it to finish the setup screen.
+4. Daily reminders run inside the same service: the start script calls `bin/daily.php --if-due` every 10 minutes, and it sends the day's reminders once, after 9 AM India time. No cron service is needed (a separate Railway cron service couldn't reach the SQLite volume anyway). Set `LIBRARY_DAILY_HOUR` to change the hour, `LIBRARY_PUSH_SUBJECT` to a `mailto:` address of yours, or `LIBRARY_DAILY_JOBS=0` to turn this off. What it did is in `storage/logs/daily.log`.
 
 Set `LIBRARY_DEBUG=1` to show PHP errors while testing.

@@ -53,6 +53,8 @@ final class MeController extends Controller
             'current' => $current,
             'holds' => $this->lib->memberHolds($id),
             'notices' => $notices,
+            'alerts' => $this->lib->memberAlerts($id),
+            'push' => $this->pushVars($id),
             'pastCount' => (int) $this->app->db()->value('SELECT COUNT(*) FROM loans WHERE member_id = ? AND returned_at IS NOT NULL', [$id]),
         ]);
         $this->lib->markNoticesRead($id);
@@ -145,7 +147,66 @@ final class MeController extends Controller
 
     public function profile(Request $r): Response
     {
-        return $this->view('me/profile', ['title' => 'My profile', 'nav' => 'me-profile']);
+        $m = $this->me();
+        return $this->view('me/profile', ['title' => 'My profile', 'nav' => 'me-profile', 'm' => $m, 'push' => $this->pushVars((int) $m['id'])]);
+    }
+
+    /** @return array{key: string, phones: int} what the page needs to turn reminders on (no key when this server can't send them) */
+    private function pushVars(int $memberId): array
+    {
+        $push = $this->app->push();
+        return ['key' => \Library\Push::available() ? $push->publicKey() : '', 'phones' => $push->count($memberId)];
+    }
+
+    /** This phone turned reminders on. */
+    public function pushOn(Request $r): Response
+    {
+        $m = $this->me();
+        $this->app->push()->subscribe((int) $m['id'], $r->str('endpoint'), $r->str('p256dh'), $r->str('auth'), $r->str('device'));
+        $this->rememberSite($r);
+        return $this->app->done($r, 'Reminders are on for this phone.', url('/me/profile'));
+    }
+
+    public function pushOff(Request $r): Response
+    {
+        $this->app->push()->unsubscribe((int) $this->me()['id'], $r->str('endpoint'));
+        return $this->app->done($r, 'Reminders are off for this phone.', url('/me/profile'));
+    }
+
+    /** Send a test alert to the member's phones, so they can see it works. */
+    public function pushTest(Request $r): Response
+    {
+        $m = $this->me();
+        $sent = $this->app->push()->toMember((int) $m['id'], [
+            'title' => $this->app->settings()->get('library_name'),
+            'body' => 'Reminders work. You will get a message here before a book is due.',
+            'url' => url('/me'),
+            'tag' => 'library-test',
+        ]);
+        if ($sent === 0) {
+            throw new RuleError('The reminder did not reach your phone. Turn reminders off and on again, then try once more.');
+        }
+        return $this->app->done($r, 'Sent. It should show on your phone in a moment.', url('/me/profile'));
+    }
+
+    /**
+     * Keep the app's own address, for links in reminders and for the push
+     * services, which want to know whose server is sending.
+     */
+    private function rememberSite(Request $r): void
+    {
+        $host = $r->headers['host'] ?? '';
+        $https = ($r->headers['x-forwarded-proto'] ?? '') === 'https' || (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
+        $settings = $this->app->settings();
+        if ($settings->get('push_base') !== $this->app->basePath()) {
+            $settings->set('push_base', $this->app->basePath());
+        }
+        if ($https && preg_match('/^[a-z0-9.-]+(:\d{1,5})?$/i', $host)) {
+            $site = 'https://' . strtolower($host) . $this->app->basePath();
+            if ($settings->get('site_url') !== $site) {
+                $settings->set('site_url', $site);
+            }
+        }
     }
 
     public function savePhoto(Request $r): Response

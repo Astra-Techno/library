@@ -1,7 +1,8 @@
 <?php
 /**
- * A member's own home: what they have now, their holds and new messages.
+ * A member's own home: due and late books first, what they have now, their holds and new messages.
  * @var array $m @var array $current @var array $holds @var array $notices @var int $pastCount @var int $unread
+ * @var array{late: list<array>, soon: list<array>} $alerts @var array{key: string, phones: int} $push
  */
 $st = $lib->memberStatus($m);
 $cardDays = days_between(today(), (string) $m['valid_till']);
@@ -15,6 +16,31 @@ $cardDays = days_between(today(), (string) $m['valid_till']);
     <?= partial('me/_bell', ['unread' => $unread]) ?>
   </div>
 </div>
+
+<?php if ($alerts['late'] || $alerts['soon']): ?>
+<div class="notice-stack" data-due-notices>
+  <?php if ($alerts['late']): $n = count($alerts['late']); $first = $alerts['late'][0]; ?>
+  <div class="notice notice-late" role="status">
+    <span class="notice-ic"><?= icon('clock', 20) ?></span>
+    <span class="row-main">
+      <span class="row-title row-wrap"><?= $n === 1 ? '"' . e($first['title']) . '" is late' : e(plural($n, 'book')) . ' are late' ?></span>
+      <span class="row-sub row-wrap"><?= $n === 1 ? 'It was due back on ' . e(nice_date((string) $first['due_on'])) . '. Please bring it back to the library.' : 'Please bring them back to the library.' ?></span>
+    </span>
+  </div>
+  <?php endif; ?>
+  <?php if ($alerts['soon']): $n = count($alerts['soon']); $first = $alerts['soon'][0]; ?>
+  <div class="notice notice-warn" role="status">
+    <span class="notice-ic"><?= icon('calendar', 20) ?></span>
+    <span class="row-main">
+      <span class="row-title row-wrap"><?= $n === 1 ? '"' . e($first['title']) . '" is due back ' . e(due_words((string) $first['due_on'])) : e(plural($n, 'book')) . ' are due back soon' ?></span>
+      <span class="row-sub row-wrap"><?php if ($n === 1): ?>Bring it back by then<?= (int) $settings->int('online_extensions') > 0 ? ', or add a week below if you can' : '' ?>.<?php else: ?><?= e(implode(', ', array_map(static fn ($l) => '"' . mb_strimwidth((string) $l['title'], 0, 40, '...') . '" ' . due_words((string) $l['due_on']), $alerts['soon']))) ?>.<?php endif; ?></span>
+    </span>
+  </div>
+  <?php endif; ?>
+</div>
+<?php endif; ?>
+
+<?= partial('me/_push', ['push' => $push, 'mode' => 'prompt']) ?>
 
 <?php foreach ($notices as $n): ?>
 <a class="notice notice-tight" href="<?= e(url('/me/messages')) ?>">

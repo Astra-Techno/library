@@ -10,7 +10,7 @@ namespace Library;
  */
 final class Schema
 {
-    public const VERSION = 3;
+    public const VERSION = 4;
 
     public static function migrate(Db $db): void
     {
@@ -33,6 +33,9 @@ final class Schema
         }
         if ($current < 3) {
             self::addMemberApp($db, $mysql);
+        }
+        if ($current < 4) {
+            self::addPush($db, $mysql);
         }
 
         $exists = $db->value("SELECT COUNT(*) FROM settings WHERE name = 'schema_version'");
@@ -205,6 +208,45 @@ final class Schema
             'CREATE INDEX ' . ($mysql ? '' : 'IF NOT EXISTS ') . 'holds_book ON holds (book_id, status)',
             'CREATE INDEX ' . ($mysql ? '' : 'IF NOT EXISTS ') . 'holds_member ON holds (member_id, status)',
             'CREATE INDEX ' . ($mysql ? '' : 'IF NOT EXISTS ') . 'notices_member ON notices (member_id, read_at)',
+        ]);
+    }
+
+    /**
+     * Version 4: free reminders on members' phones (web push). Each phone that
+     * turned reminders on, and which due and late alerts went out, so a book
+     * gets each alert once (a late book again after a week).
+     */
+    private static function addPush(Db $db, bool $mysql): void
+    {
+        $pk = $mysql ? 'INT UNSIGNED AUTO_INCREMENT PRIMARY KEY' : 'INTEGER PRIMARY KEY AUTOINCREMENT';
+        $fk = $mysql ? 'INT UNSIGNED' : 'INTEGER';
+        $date = $mysql ? 'DATE' : 'TEXT';
+        $datetime = $mysql ? 'DATETIME' : 'TEXT';
+        $engine = $mysql ? ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci' : '';
+        self::exec($db, $mysql, [
+            "CREATE TABLE IF NOT EXISTS push_subscriptions (
+                id $pk,
+                member_id $fk NOT NULL,
+                endpoint TEXT NOT NULL,
+                endpoint_hash VARCHAR(64) NOT NULL UNIQUE,
+                p256dh VARCHAR(100) NOT NULL,
+                auth VARCHAR(40) NOT NULL,
+                device VARCHAR(120) NOT NULL DEFAULT '',
+                failures INTEGER NOT NULL DEFAULT 0,
+                created_at $datetime NOT NULL,
+                last_ok_at $datetime NULL,
+                FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE CASCADE
+            )$engine",
+            "CREATE TABLE IF NOT EXISTS push_log (
+                id $pk,
+                loan_id $fk NOT NULL,
+                kind VARCHAR(20) NOT NULL,
+                due_on $date NOT NULL,
+                sent_on $date NOT NULL,
+                FOREIGN KEY (loan_id) REFERENCES loans(id) ON DELETE CASCADE
+            )$engine",
+            'CREATE INDEX ' . ($mysql ? '' : 'IF NOT EXISTS ') . 'push_member ON push_subscriptions (member_id)',
+            'CREATE INDEX ' . ($mysql ? '' : 'IF NOT EXISTS ') . 'push_log_loan ON push_log (loan_id, kind)',
         ]);
     }
 

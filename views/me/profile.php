@@ -51,6 +51,8 @@ $src = \Library\Library::photoUrl($m, true);
     <button class="btn btn-secondary btn-block" type="submit"><?= icon('key', 20) ?>Change PIN</button>
   </form>
 
+  <?= partial('me/_push', ['push' => $push, 'mode' => 'card']) ?>
+
   <form method="post" action="<?= e(url('/logout')) ?>">
     <?= csrf_field() ?>
     <button class="btn btn-ghost btn-block" type="submit"><?= icon('logout', 20) ?>Sign out</button>

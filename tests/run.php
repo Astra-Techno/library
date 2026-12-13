@@ -24,6 +24,9 @@ final class T
     /** What the fake Open Library returns, by URL. */
     public static array $online = [];
     public static array $asked = [];
+    /** Phone alerts the app posted, and what the fake push service answers, by URL. */
+    public static array $pushed = [];
+    public static array $pushStatus = [];
 
     public static function fresh(): void
     {
@@ -39,6 +42,8 @@ final class T
         self::$session = [];
         self::$online = [];
         self::$asked = [];
+        self::$pushed = [];
+        self::$pushStatus = [];
         self::boot();
     }
 
@@ -52,6 +57,10 @@ final class T
             'cover_download' => static function (string $url): ?string {
                 self::$asked[] = $url;
                 return self::$online[$url] ?? null;
+            },
+            'push_transport' => static function (string $url, array $headers, string $body): int {
+                self::$pushed[] = ['url' => $url, 'headers' => $headers, 'body' => $body];
+                return self::$pushStatus[$url] ?? 201;
             },
         ]);
         return self::$app;
@@ -163,6 +172,67 @@ function member_library(): array
     $b = $lib->saveBook(['title' => 'Ponniyin Selvan', 'author' => 'Kalki']);
     return [$m, $b];
 }
+
+/* ---------------------------------------------------- Phone alerts (web push) */
+
+/** A phone's push keys, as a browser makes them. @return array{private: string, public: string, auth: string} */
+function fake_phone(): array
+{
+    [$pem, $pub] = \Library\Push::newKeyPair();
+    return ['private' => $pem, 'public' => $pub, 'auth' => random_bytes(16)];
+}
+
+/** Turn reminders on for a fake phone, as the member's browser would. */
+function subscribe_phone(array $phone, string $endpoint): array
+{
+    return T::json('/me/push', [
+        'endpoint' => $endpoint,
+        'p256dh' => \Library\Push::b64u($phone['public']),
+        'auth' => \Library\Push::b64u($phone['auth']),
+        'device' => 'Android phone',
+    ]);
+}
+
+/** What the phone reads: decrypt an aes128gcm body with the phone's own key (RFC 8291). */
+function phone_reads(array $phone, string $body): ?array
+{
+    $salt = substr($body, 0, 16);
+    $idlen = ord($body[20]);
+    $asPublic = substr($body, 21, $idlen);
+    $data = substr($body, 21 + $idlen);
+    $shared = openssl_pkey_derive(openssl_pkey_get_public(\Library\Push::publicPem($asPublic)), openssl_pkey_get_private($phone['private']), 32);
+    $ikm = hash_hkdf('sha256', $shared, 32, "WebPush: info\x00" . $phone['public'] . $asPublic, $phone['auth']);
+    $cek = hash_hkdf('sha256', $ikm, 16, "Content-Encoding: aes128gcm\x00", $salt);
+    $nonce = hash_hkdf('sha256', $ikm, 12, "Content-Encoding: nonce\x00", $salt);
+    $plain = openssl_decrypt(substr($data, 0, -16), 'aes-128-gcm', $cek, OPENSSL_RAW_DATA, $nonce, substr($data, -16));
+    if ($plain === false || substr($plain, -1) !== "\x02") {
+        return null;
+    }
+    return json_decode(substr($plain, 0, -1), true);
+}
+
+/** An EC private key in PEM from its raw parts, for the RFC example. */
+function ec_private_pem(string $d, string $pub): string
+{
+    $der = hex2bin('30770201010420') . $d . hex2bin('a00a06082a8648ce3d030107a144034200') . $pub;
+    return "-----BEGIN EC PRIVATE KEY-----\n" . chunk_split(base64_encode($der), 64, "\n") . "-----END EC PRIVATE KEY-----\n";
+}
+
+/** JWT r||s back to DER, so openssl can check the signature. */
+function raw_sig_to_der(string $raw): string
+{
+    $int = static function (string $b): string {
+        $b = ltrim($b, "\x00");
+        if ($b === '' || ord($b[0]) & 0x80) {
+            $b = "\x00" . $b;
+        }
+        return "\x02" . chr(strlen($b)) . $b;
+    };
+    $seq = $int(substr($raw, 0, 32)) . $int(substr($raw, 32));
+    return "\x30" . chr(strlen($seq)) . $seq;
+}
+
+const FCM = 'https://fcm.googleapis.com/fcm/send/';
 
 $tests = [];
 
@@ -610,7 +680,8 @@ $tests['an older database is upgraded in place'] = function () {
     $pdo->exec("INSERT INTO loans (book_id, member_id, lent_at, due_on) VALUES (1, 1, '2026-01-01 10:00:00', '2099-01-08')");
     unset($pdo);
     T::boot();
-    T::eq('3', (string) T::db()->value("SELECT value FROM settings WHERE name = 'schema_version'"), 'upgraded to version 3');
+    T::eq((string) \Library\Schema::VERSION, (string) T::db()->value("SELECT value FROM settings WHERE name = 'schema_version'"), 'upgraded to the latest version');
+    T::eq(0, (int) T::db()->value('SELECT COUNT(*) FROM push_subscriptions') + (int) T::db()->value('SELECT COUNT(*) FROM push_log'), 'phone reminder tables ready');
     T::eq(null, T::db()->value("SELECT pin_hash FROM members WHERE name = 'Old Member'"), 'existing members have no member PIN yet');
     T::eq(0, (int) T::db()->value('SELECT online_extended FROM loans'), 'existing loans were not extended online');
     T::eq(0, (int) T::db()->value('SELECT COUNT(*) FROM holds') + (int) T::db()->value('SELECT COUNT(*) FROM notices'), 'holds and messages ready');
@@ -620,7 +691,7 @@ $tests['an older database is upgraded in place'] = function () {
     T::eq(null, T::db()->value("SELECT cover FROM books WHERE title = 'Old Book'"), 'existing books have no picture yet');
     T::eq(0, (int) T::db()->value('SELECT COUNT(*) FROM signups'), 'sign-up log ready');
     T::boot();
-    T::eq('3', (string) T::db()->value("SELECT value FROM settings WHERE name = 'schema_version'"), 'running again changes nothing');
+    T::eq((string) \Library\Schema::VERSION, (string) T::db()->value("SELECT value FROM settings WHERE name = 'schema_version'"), 'running again changes nothing');
 };
 
 $tests['members sign in with phone or card number and their PIN'] = function () {
@@ -1076,6 +1147,230 @@ $tests['every screen renders for phones and desktops'] = function () {
     T::ok(str_contains($r->body, 'data-sheet-content'), 'book details can open as a sheet');
     T::ok(str_contains(T::req('GET', '/books?filter=lent')->body, 'data-return'), 'lent books can be swiped back');
     T::eq(405, T::req('DELETE', '/books')->status, 'wrong method');
+};
+
+$tests['phone alerts: encryption and signature follow the web push standards'] = function () {
+    $b = static fn (string $s) => \Library\Push::b64d($s);
+    // The worked example in RFC 8291, section 5.
+    $body = \Library\Push::encrypt(
+        'When I grow up, I want to be a watermelon',
+        $b('BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4'),
+        $b('BTBZMqHH6r4Tts7J_aSIgg'),
+        ec_private_pem($b('yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw'), $b('BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8')),
+        $b('DGv6ra1nlYgDCS1FRnbzlw'),
+    );
+    T::eq('DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN', \Library\Push::b64u($body), 'same bytes as the RFC 8291 example');
+
+    $phone = fake_phone();
+    $body = \Library\Push::encrypt('{"title":"Hi"}', $phone['public'], $phone['auth']);
+    T::eq(['title' => 'Hi'], phone_reads($phone, $body), 'a phone can read what we encrypt');
+    T::ok($body !== \Library\Push::encrypt('{"title":"Hi"}', $phone['public'], $phone['auth']), 'a new key and salt for every message');
+
+    setup_library();
+    $push = T::app()->push();
+    $key = $push->publicKey();
+    T::eq(65, strlen(\Library\Push::b64d($key)), 'the library has a public key for browsers');
+    T::eq($key, T::app()->push()->publicKey(), 'and keeps the same one');
+    $h = $push->vapidHeader(FCM . 'abc', 1_000_000);
+    T::ok((bool) preg_match('/^vapid t=([\w-]+)\.([\w-]+)\.([\w-]+), k=([\w-]+)$/', $h, $m), 'VAPID header shape');
+    T::eq($key, $m[4], 'it names our public key');
+    $claims = json_decode(\Library\Push::b64d($m[2]), true);
+    T::eq('https://fcm.googleapis.com', $claims['aud'], 'signed for that push service only');
+    T::eq(1_000_000 + 12 * 3600, $claims['exp'], 'good for 12 hours');
+    T::ok(str_starts_with($claims['sub'], 'mailto:') || str_starts_with($claims['sub'], 'https://'), 'says who to contact');
+    $ok = openssl_verify($m[1] . '.' . $m[2], raw_sig_to_der(\Library\Push::b64d($m[3])), \Library\Push::publicPem(\Library\Push::b64d($key)), OPENSSL_ALGO_SHA256);
+    T::eq(1, $ok, 'the ES256 signature checks out with our public key');
+};
+
+$tests['members turn phone reminders on, test them and turn them off'] = function () {
+    [$m] = member_library();
+    $phone = fake_phone();
+
+    // Staff can't add a phone to a member.
+    T::eq(401, T::json('/me/push', ['endpoint' => FCM . 'x'])['status'], 'staff cannot use the member page');
+
+    member_sign_in('9840011111', '1234');
+    $page = T::req('GET', '/me/profile')->body;
+    T::ok(str_contains($page, 'data-push') && str_contains($page, 'data-key="' . T::app()->push()->publicKey() . '"'), 'profile offers reminders with the library key');
+    T::ok(str_contains($page, 'Add to Home Screen'), 'iPhone hint is there');
+    T::ok(str_contains(T::req('GET', '/me')->body, 'data-mode="prompt"'), 'home page can ask too');
+
+    foreach (['http://fcm.googleapis.com/x', 'https://evil.example/push', 'https://localhost/x', 'https://fcm.googleapis.com.evil.example/x', 'https://fcm.googleapis.com:8443/x'] as $bad) {
+        T::eq(422, subscribe_phone($phone, $bad)['status'], "refuses $bad");
+    }
+    T::eq(422, T::json('/me/push', ['endpoint' => FCM . 'a', 'p256dh' => 'short', 'auth' => 'x'])['status'], 'refuses bad keys');
+    T::eq(0, T::app()->push()->count($m), 'nothing saved');
+
+    $r = T::req('POST', '/me/push', [
+        'endpoint' => FCM . 'phone-1', 'p256dh' => \Library\Push::b64u($phone['public']), 'auth' => \Library\Push::b64u($phone['auth']),
+    ], ['accept' => 'application/json', 'host' => 'library.example.org', 'x-forwarded-proto' => 'https']);
+    T::eq(200, $r->status, 'reminders on');
+    T::eq(1, T::app()->push()->count($m), 'one phone');
+    T::eq('https://library.example.org', T::app()->settings()->get('site_url'), 'remembers the app address for the push services');
+    T::ok(subscribe_phone($phone, FCM . 'phone-1')['ok'] ?? false, 'turning on again is fine');
+    T::eq(1, T::app()->push()->count($m), 'still one phone');
+    T::eq('https://library.example.org', T::app()->push()->subject(), 'push services can reach the library at its own address');
+
+    $j = T::json('/me/push/test');
+    T::ok($j['ok'] ?? false, 'test sent');
+    $sent = T::$pushed[0];
+    T::eq(FCM . 'phone-1', $sent['url'], 'to the phone address');
+    T::eq('aes128gcm', $sent['headers']['Content-Encoding'], 'encrypted as phones expect');
+    T::ok(str_starts_with($sent['headers']['Authorization'], 'vapid t='), 'signed');
+    T::ok((int) $sent['headers']['TTL'] > 0, 'kept for a phone that is switched off');
+    $msg = phone_reads($phone, $sent['body']);
+    T::eq('Sivakasi Public Library', $msg['title'] ?? null, 'the phone reads the library name');
+    T::ok(str_contains($msg['body'] ?? '', 'Reminders work'), 'and the test words');
+
+    // The phone removed the app: the push service says gone, so we forget it.
+    T::$pushStatus[FCM . 'phone-1'] = 410;
+    T::eq(422, T::json('/me/push/test')['status'], 'test says it did not reach the phone');
+    T::eq(0, T::app()->push()->count($m), 'phone forgotten');
+
+    subscribe_phone($phone, FCM . 'phone-2');
+    T::$pushStatus[FCM . 'phone-2'] = 500;
+    for ($i = 0; $i < 4; $i++) {
+        T::json('/me/push/test');
+    }
+    T::eq(1, T::app()->push()->count($m), 'a few failures are forgiven');
+    T::json('/me/push/test');
+    T::eq(0, T::app()->push()->count($m), 'five in a row and it is dropped');
+
+    subscribe_phone($phone, FCM . 'phone-3');
+    sign_in('9876543210', '2468');
+    T::ok(str_contains(T::req('GET', "/members/$m")->body, 'On, 1 phone'), 'staff see reminders are on');
+    member_sign_in('9840011111', '1234');
+    T::ok(T::json('/me/push/off', ['endpoint' => FCM . 'phone-3'])['ok'] ?? false, 'turned off');
+    T::eq(0, T::app()->push()->count($m), 'no phones');
+};
+
+$tests['daily phone alerts for books due soon and late books'] = function () {
+    [$m, $b] = member_library();
+    $lib = T::lib();
+    $b2 = $lib->saveBook(['title' => 'Sivagamiyin Sabatham']);
+    $b3 = $lib->saveBook(['title' => 'Parthiban Kanavu']);
+    $b4 = $lib->saveBook(['title' => 'Someone Else']);
+    $other = $lib->saveMember(['name' => 'No Phone', 'phone' => '9840022222']);
+    $tomorrow = date('Y-m-d', strtotime('+1 day'));
+    $lib->lend($m, $b, $tomorrow, null);
+    $lib->lend($m, $b2, $tomorrow, null);
+    $late = $lib->lend($m, $b3, date('Y-m-d', strtotime('+7 days')), null);
+    T::db()->run('UPDATE loans SET due_on = ? WHERE id = ?', [date('Y-m-d', strtotime('-3 days')), $late]);
+    $lib->lend($other, $b4, $tomorrow, null);
+
+    T::eq(0, T::lib()->pushReminders(), 'no phones, nothing sent');
+    T::eq(0, count(T::$pushed), 'not even tried');
+
+    $phone = fake_phone();
+    member_sign_in('9840011111', '1234');
+    subscribe_phone($phone, FCM . 'meena');
+    T::app()->settings()->set('push_base', '/library');
+
+    T::eq(1, T::lib()->pushReminders(), 'one member reached');
+    T::eq(2, count(T::$pushed), 'one due alert and one late alert');
+    $due = phone_reads($phone, T::$pushed[0]['body']);
+    $lateMsg = phone_reads($phone, T::$pushed[1]['body']);
+    T::eq('Sivakasi Public Library: 2 books due back tomorrow', $due['title'] ?? null, 'books due tomorrow in one message');
+    T::ok(str_contains($due['body'], '"Ponniyin Selvan" and "Sivagamiyin Sabatham" are due back tomorrow'), 'names both books');
+    T::ok(str_contains($due['body'], 'Add a week in the app'), 'mentions adding a week online');
+    T::eq('/library/me', $due['url'] ?? null, 'tapping it opens the member app');
+    T::eq('Sivakasi Public Library: A library book is late', $lateMsg['title'] ?? null, 'late alert');
+    T::ok(str_contains($lateMsg['body'], '"Parthiban Kanavu" was due on') && str_contains($lateMsg['body'], 'Please bring it back soon'), 'late alert names the book');
+
+    T::$pushed = [];
+    T::eq(0, T::lib()->pushReminders(), 'nothing twice on the same day');
+    T::eq(0, count(T::$pushed), 'no repeats');
+
+    // A week later the late book is reminded again.
+    T::db()->run("UPDATE push_log SET sent_on = ? WHERE kind = 'late'", [date('Y-m-d', strtotime('-7 days'))]);
+    T::lib()->pushReminders();
+    T::eq(1, count(T::$pushed), 'late book reminded again after a week');
+
+    // A new due date after a week was added gets its own reminder.
+    T::$pushed = [];
+    $l1 = (int) T::db()->value('SELECT id FROM loans WHERE book_id = ?', [$b]);
+    T::db()->run('UPDATE loans SET due_on = ? WHERE id = ?', [date('Y-m-d', strtotime('+8 days')), $l1]);
+    T::lib()->pushReminders();
+    T::eq(0, count(T::$pushed), 'not until the new date is near');
+    T::db()->run("UPDATE push_log SET due_on = '2000-01-01' WHERE loan_id = ?", [$l1]);
+    T::db()->run('UPDATE loans SET due_on = ? WHERE id = ?', [$tomorrow, $l1]);
+    T::lib()->pushReminders();
+    T::eq(1, count(T::$pushed), 'reminded for the new due date');
+    T::eq('Sivakasi Public Library: Book due back tomorrow', phone_reads($phone, T::$pushed[0]['body'])['title'] ?? null, 'one book this time');
+
+    // Returned books and switched-off accounts get nothing.
+    T::$pushed = [];
+    T::db()->run('DELETE FROM push_log');
+    T::db()->run("UPDATE members SET status = 'inactive' WHERE id = ?", [$m]);
+    T::lib()->pushReminders();
+    T::eq(0, count(T::$pushed), 'deactivated account gets no alerts');
+    T::db()->run("UPDATE members SET status = 'active' WHERE id = ?", [$m]);
+    T::db()->run('UPDATE loans SET returned_at = ? WHERE member_id = ?', [now(), $m]);
+    T::lib()->pushReminders();
+    T::eq(0, count(T::$pushed), 'returned books get no alerts');
+};
+
+$tests['members see due and late books first on their home screen'] = function () {
+    [$m, $b] = member_library();
+    $lib = T::lib();
+    $b2 = $lib->saveBook(['title' => 'Late One']);
+    $b3 = $lib->saveBook(['title' => 'Far Away']);
+    member_sign_in('9840011111', '1234');
+    T::ok(!str_contains(T::req('GET', '/me')->body, 'data-due-notices'), 'no notice with no books');
+
+    $lib->lend($m, $b3, date('Y-m-d', strtotime('+10 days')), null);
+    T::ok(!str_contains(T::req('GET', '/me')->body, 'data-due-notices'), 'no notice for a book due later');
+
+    $lib->lend($m, $b, date('Y-m-d', strtotime('+1 day')), null);
+    $page = T::req('GET', '/me')->body;
+    T::ok(str_contains($page, '"Ponniyin Selvan" is due back tomorrow'), 'due tomorrow notice');
+    T::ok(str_contains($page, 'add a week below'), 'points to adding a week');
+
+    $l = $lib->lend($m, $b2, date('Y-m-d', strtotime('+7 days')), null);
+    T::db()->run('UPDATE loans SET due_on = ? WHERE id = ?', [date('Y-m-d', strtotime('-2 days')), $l]);
+    $page = T::req('GET', '/me')->body;
+    T::ok(str_contains($page, '"Late One" is late') && str_contains($page, 'Please bring it back to the library'), 'late notice');
+    T::ok(strpos($page, 'notice-late') < strpos($page, 'notice-warn'), 'late first');
+    T::ok(!str_contains($page, '"Far Away"'), 'the far book is not in the notices');
+
+    $a = T::lib()->memberAlerts($m);
+    T::eq(1, count($a['late']), 'one late');
+    T::eq(1, count($a['soon']), 'one soon');
+};
+
+$tests['the desk sends free reminders from its own WhatsApp'] = function () {
+    [$m, $b] = member_library();
+    $lib = T::lib();
+    $b2 = $lib->saveBook(['title' => 'Due Soon & Co']);
+    $b3 = $lib->saveBook(['title' => 'Far Away']);
+    $l = $lib->lend($m, $b, date('Y-m-d', strtotime('+7 days')), null);
+    T::db()->run('UPDATE loans SET due_on = ? WHERE id = ?', [date('Y-m-d', strtotime('-3 days')), $l]);
+    $lib->lend($m, $b2, date('Y-m-d', strtotime('+1 day')), null);
+    $lib->lend($m, $b3, date('Y-m-d', strtotime('+12 days')), null);
+
+    T::eq('https://wa.me/919840011111', whatsapp_url('+919840011111'), 'full number');
+    T::eq('https://wa.me/919840011111', whatsapp_url('98400 11111'), 'a 10 digit number gets +91');
+    T::eq('https://wa.me/447700900123?text=Hi%20there', whatsapp_url('+44 7700 900123', 'Hi there'), 'other countries and the text');
+
+    $text = T::lib()->whatsAppText(T::lib()->loan($l), 'Meena Kumari');
+    T::ok(str_starts_with($text, 'Hello Meena, this is Sivakasi Public Library.'), 'greets by first name, from the library');
+    T::ok(str_contains($text, '"Ponniyin Selvan" was due back on'), 'late wording');
+    $soon = T::lib()->whatsAppText(['title' => 'X', 'due_on' => date('Y-m-d', strtotime('+1 day'))], 'Meena');
+    T::ok(str_contains($soon, 'is due back tomorrow ('), 'due soon wording');
+
+    $late = T::req('GET', '/late')->body;
+    T::ok(str_contains($late, 'https://wa.me/919840011111?text=Hello%20Meena'), 'late list has a WhatsApp reminder');
+    T::ok(str_contains($late, 'target="_blank" rel="noopener"'), 'opens WhatsApp, not inside the app');
+    T::ok(str_contains($late, 'data-return'), 'swipe to return still there');
+
+    $page = T::req('GET', "/members/$m")->body;
+    T::eq(2, substr_count($page, 'Remind on WhatsApp'), 'member page: the late book and the one due tomorrow, not the far one');
+    T::ok(str_contains($page, 'Due%20Soon%20%26%20Co'), 'title is safely encoded in the link');
+    T::ok(str_contains($page, 'class="wa-inline" href="https://wa.me/919840011111"'), 'open a chat from the phone number');
+    T::ok(str_contains($page, 'App reminders</dt><dd>Off'), 'reminders off for this member');
+
+    T::ok(str_contains(T::req('GET', "/books/$b")->body, 'Remind Meena on WhatsApp'), 'late book details have it too');
+    T::ok(!str_contains(T::req('GET', "/books/$b3")->body, 'on WhatsApp'), 'not for a book due much later');
 };
 
 // ---------------------------------------------------------------- run

@@ -7,6 +7,7 @@
  *  - barcode scanning with the camera where the browser supports it
  *  - toasts with Undo, confirm prompts, live search, offline app shell
  *  - book and profile photos are shrunk on the phone before upload (small and quick)
+ *  - members turn on free reminders on their phone (web push)
  */
 (() => {
   'use strict';
@@ -463,9 +464,123 @@
       update();
     }
 
+    setupPush();
+
     // Autofocus does not fire after a swap.
     const af = $('#page [autofocus]');
     if (af && !('ontouchstart' in window)) af.focus();
+  }
+
+  /* ------------------------------------------------------------ Reminders (web push) */
+
+  const isIos = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const installed = navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
+  const canPush = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const LATER_KEY = 'library-push-later';
+
+  function keyBytes(b64) {
+    const pad = '='.repeat((4 - (b64.length % 4)) % 4);
+    const raw = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
+    return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+  }
+  const sameKey = (sub, key) => {
+    const k = sub.options && sub.options.applicationServerKey;
+    if (!k) return true;
+    const a = new Uint8Array(k); const b = keyBytes(key);
+    return a.length === b.length && a.every((v, i) => v === b[i]);
+  };
+  const deviceName = () => (isIos ? 'iPhone' : /Android/i.test(navigator.userAgent) ? 'Android phone' : 'Computer');
+
+  async function pushRegistration() {
+    const reg = await navigator.serviceWorker.getRegistration(base + '/');
+    return reg || navigator.serviceWorker.register(base + '/sw.js', { scope: base + '/' });
+  }
+
+  async function sendSubscription(sub) {
+    const j = sub.toJSON();
+    return postJson(base + '/me/push', { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, device: deviceName() });
+  }
+
+  async function setupPush() {
+    const box = $('[data-push]');
+    if (!box || box.dataset.ready) return;
+    box.dataset.ready = '1';
+    const prompt = box.dataset.mode === 'prompt';
+    const key = box.dataset.key;
+    const state = $('[data-push-state]', box);
+    const btn = (name) => $('[data-push-' + name + ']', box);
+    const show = (names) => ['on', 'off', 'test', 'later'].forEach((n) => { btn(n).hidden = !names.includes(n); });
+    const later = () => { try { return Date.now() - Number(localStorage.getItem(LATER_KEY) || 0) < 30 * 864e5; } catch { return false; } };
+
+    const render = (mode) => {
+      $('[data-push-ios]', box).hidden = mode !== 'ios';
+      if (mode === 'on') { state.textContent = 'On. You will get an alert before a book is due, and if one is late.'; show(['test', 'off']); }
+      else if (mode === 'off') { state.textContent = 'Get a free alert before a book is due, and if one is late.'; show(prompt ? ['on', 'later'] : ['on']); }
+      else if (mode === 'blocked') { state.textContent = 'Alerts are blocked for this app. Allow notifications for it in your phone’s settings, then come back here.'; show([]); }
+      else if (mode === 'ios') { state.textContent = 'Get a free alert before a book is due, and if one is late.'; show(prompt ? ['later'] : []); }
+      else { state.textContent = 'This browser can’t show alerts. Your due dates are always here in the app.'; show([]); }
+      // On the home page the box only asks; once it's on (or can't be) the profile page has it.
+      box.hidden = prompt ? !((mode === 'off' || mode === 'ios') && !later()) : false;
+    };
+
+    if (!canPush) { render(isIos && !installed ? 'ios' : 'none'); return; }
+    if (Notification.permission === 'denied') { render('blocked'); return; }
+    let reg = null; let sub = null;
+    try {
+      reg = await pushRegistration();
+      sub = await reg.pushManager.getSubscription();
+      if (sub && !sameKey(sub, key)) { await sub.unsubscribe(); sub = null; }
+      // The phone has reminders on but the library lost track (new phone list, restored data): tell it again.
+      if (sub && Notification.permission === 'granted' && box.dataset.phones === '0') await sendSubscription(sub);
+    } catch { /* show the button anyway */ }
+    render(sub && Notification.permission === 'granted' ? 'on' : 'off');
+
+    const busy = (on) => $$('button', box).forEach((b) => { b.disabled = on; });
+
+    btn('on').addEventListener('click', async () => {
+      busy(true);
+      try {
+        const answer = await Notification.requestPermission();
+        if (answer !== 'granted') { render(answer === 'denied' ? 'blocked' : 'off'); return; }
+        reg = reg || await pushRegistration();
+        await navigator.serviceWorker.ready;
+        sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) });
+        const json = await sendSubscription(sub);
+        box.dataset.phones = '1';
+        toast(json.message || 'Reminders are on.');
+        render('on');
+        if (prompt) box.hidden = true;
+      } catch (err) {
+        // Our server's own words when it refused; the browser's errors are not for people.
+        toast(err.name === 'Error' && err.message ? err.message : 'Could not turn reminders on. Please try again.', 'error');
+      } finally { busy(false); }
+    });
+
+    btn('off').addEventListener('click', async () => {
+      busy(true);
+      try {
+        const current = sub || (reg && await reg.pushManager.getSubscription());
+        if (current) {
+          const endpoint = current.endpoint;
+          await current.unsubscribe().catch(() => {});
+          const json = await postJson(base + '/me/push/off', { endpoint });
+          toast(json.message || 'Reminders are off.');
+        }
+        sub = null;
+        render('off');
+      } catch (err) { toast(err.message, 'error'); } finally { busy(false); }
+    });
+
+    btn('test').addEventListener('click', async () => {
+      busy(true);
+      try { const json = await postJson(base + '/me/push/test'); toast(json.message || 'Sent.'); }
+      catch (err) { toast(err.message, 'error'); } finally { busy(false); }
+    });
+
+    btn('later').addEventListener('click', () => {
+      try { localStorage.setItem(LATER_KEY, String(Date.now())); } catch { /* private mode */ }
+      box.hidden = true;
+    });
   }
 
   /* ------------------------------------------------------------ PWA */

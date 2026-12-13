@@ -27,7 +27,7 @@
     <ol>
       <li>Late books show under <strong>Late returns</strong> on Home.</li>
       <li>Tap the book to open it.</li>
-      <li>If the member is there with it, tap <strong>Mark as returned</strong>. If not, send a reminder SMS or tap <strong>Give 1 more week</strong>.</li>
+      <li>If the member is there with it, tap <strong>Mark as returned</strong>. If not, tap <strong>Remind on WhatsApp</strong> or <strong>Give 1 more week</strong>.</li>
     </ol>
   </section>
 

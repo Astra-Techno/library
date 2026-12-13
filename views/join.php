@@ -21,7 +21,7 @@ $phone = (string) ($old['phone'] ?? '');
       </div>
       <span class="muted">Valid till <?= e(nice_date((string) $joined['valid_till'])) ?></span>
     </div>
-    <p class="muted">Show your card at the desk when you borrow a book. Next time, sign in with your phone number or card number and the PIN you chose. Reminders for due books come by SMS to <?= e($joined['phone']) ?>.</p>
+    <p class="muted">Show your card at the desk when you borrow a book. Next time, sign in with your phone number or card number and the PIN you chose. Turn on reminders in the app to get a free alert on your phone before a book is due.</p>
     <?php if ($meMember && (int) $meMember['id'] === (int) $joined['id']): ?>
     <a class="btn btn-primary btn-block btn-lg" href="<?= e(url('/me')) ?>">Open my library</a>
     <?php else: ?>
@@ -51,7 +51,7 @@ $phone = (string) ($old['phone'] ?? '');
         <span class="prefix" aria-hidden="true">+91</span>
         <input id="phone" name="phone" type="tel" value="<?= e($phone) ?>" required maxlength="16" inputmode="tel" autocomplete="tel-national" aria-describedby="phone-hint">
       </div>
-      <p class="hint" id="phone-hint">The library sends due-date reminders to this number by SMS. For another country, start with + and the code.</p>
+      <p class="hint" id="phone-hint">The library may send due-date reminders to this number on WhatsApp. For another country, start with + and the code.</p>
     </div>
     <div class="field-row">
       <div class="field">
