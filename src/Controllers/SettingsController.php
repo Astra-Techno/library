@@ -1,0 +1,127 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Library\Controllers;
+
+use Library\Auth;
+use Library\Request;
+use Library\Response;
+use Library\RuleError;
+
+final class SettingsController extends Controller
+{
+    public function index(Request $r): Response
+    {
+        return $this->view('settings/index', [
+            'title' => 'Settings',
+            'nav' => 'settings',
+            'staff' => $this->app->auth()->isAdmin() ? $this->lib->staff() : [],
+        ]);
+    }
+
+    public function saveRules(Request $r): Response
+    {
+        $this->app->requireAdmin();
+        $s = $this->app->settings();
+        $name = mb_substr($r->str('library_name'), 0, 80);
+        if ($name === '') {
+            throw new RuleError('Please type the library\'s name.');
+        }
+        $ints = [
+            'books_per_member' => [1, 50],
+            'loan_days' => [1, 365],
+            'reminder_days_before' => [0, 30],
+            'block_after_late' => [1, 50],
+            'card_valid_months' => [1, 120],
+        ];
+        foreach ($ints as $key => [$min, $max]) {
+            $v = $r->str($key);
+            if (!ctype_digit($v) || (int) $v < $min || (int) $v > $max) {
+                throw new RuleError('Please use a number from ' . $min . ' to ' . $max . ' for every rule.');
+            }
+        }
+        $s->set('library_name', $name);
+        foreach (array_keys($ints) as $key) {
+            $s->set($key, (string) (int) $r->str($key));
+        }
+        $s->set('sms_on_lend', $r->str('sms_on_lend') === '1' ? '1' : '0');
+        return $this->app->done($r, 'Library rules saved.', url('/settings'));
+    }
+
+    public function changePin(Request $r): Response
+    {
+        $me = $this->app->auth()->user();
+        $row = $this->app->db()->one('SELECT pin_hash FROM staff WHERE id = ?', [$me['id']]);
+        if (!password_verify($r->str('current_pin'), (string) $row['pin_hash'])) {
+            throw new RuleError('Your current PIN is not right.');
+        }
+        $pin = $r->str('new_pin');
+        if (!Auth::validPin($pin)) {
+            throw new RuleError('The new PIN must be 4 to 6 digits.');
+        }
+        if ($pin !== $r->str('new_pin_confirm')) {
+            throw new RuleError('The two new PINs are different.');
+        }
+        $this->app->db()->run('UPDATE staff SET pin_hash = ? WHERE id = ?', [password_hash($pin, PASSWORD_DEFAULT), $me['id']]);
+        return $this->app->done($r, 'Your PIN is changed.', url('/settings'));
+    }
+
+    public function staffCreate(Request $r): Response
+    {
+        $this->app->requireAdmin();
+        return $this->view('settings/staff', ['title' => 'Add staff', 'nav' => 'settings', 'person' => ['role' => 'librarian']]);
+    }
+
+    public function staffStore(Request $r): Response
+    {
+        $this->app->requireAdmin();
+        $data = $this->fields($r);
+        try {
+            $this->lib->saveStaff($data);
+        } catch (RuleError $e) {
+            return $this->view('settings/staff', ['title' => 'Add staff', 'nav' => 'settings', 'person' => $data, 'error' => $e->getMessage()]);
+        }
+        $this->app->flash($data['name'] . ' can sign in now with their phone number and PIN.');
+        return Response::redirect(url('/settings'));
+    }
+
+    public function staffEdit(Request $r, int $id): Response
+    {
+        $this->app->requireAdmin();
+        $person = $this->app->db()->one('SELECT id, name, phone, role, note, active FROM staff WHERE id = ?', [$id]) ?? $this->notFound('Staff member');
+        return $this->view('settings/staff', ['title' => 'Edit staff', 'nav' => 'settings', 'person' => $person]);
+    }
+
+    public function staffUpdate(Request $r, int $id): Response
+    {
+        $this->app->requireAdmin();
+        $person = $this->app->db()->one('SELECT id, active FROM staff WHERE id = ?', [$id]) ?? $this->notFound('Staff member');
+        $data = $this->fields($r);
+        try {
+            $this->lib->saveStaff($data, $id);
+        } catch (RuleError $e) {
+            return $this->view('settings/staff', ['title' => 'Edit staff', 'nav' => 'settings', 'person' => ['id' => $id, 'active' => $person['active']] + $data, 'error' => $e->getMessage()]);
+        }
+        $this->app->flash('Saved.');
+        return Response::redirect(url('/settings'));
+    }
+
+    public function staffToggle(Request $r, int $id): Response
+    {
+        $this->app->requireAdmin();
+        $person = $this->app->db()->one('SELECT id, name, active FROM staff WHERE id = ?', [$id]) ?? $this->notFound('Staff member');
+        if ((int) $person['id'] === $this->staffId()) {
+            throw new RuleError('You can\'t turn off your own sign-in.');
+        }
+        $on = !(int) $person['active'];
+        $this->lib->setStaffActive($id, $on);
+        return $this->app->done($r, $person['name'] . ($on ? ' can sign in again.' : ' can no longer sign in.'), url('/settings'));
+    }
+
+    /** @return array<string, string> */
+    private function fields(Request $r): array
+    {
+        return ['name' => $r->str('name'), 'phone' => $r->str('phone'), 'role' => $r->str('role'), 'note' => $r->str('note'), 'pin' => $r->str('pin')];
+    }
+}
