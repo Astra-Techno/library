@@ -1004,6 +1004,56 @@ $tests['member pages render for phones and desktops'] = function () {
     }
 };
 
+$tests['sample data adds a full set once, without touching what is there'] = function () {
+    T::fresh();
+    T::eq('Sample data: not added. Open the app in a browser and finish the setup screen first.', \Library\SampleData::add(T::app(), APP_ROOT . '/sample'), 'needs setup first');
+    setup_library();
+    $lib = T::lib();
+    $mine = $lib->saveBook(['title' => 'My own book', 'barcode' => '12345']);
+    $me = $lib->saveMember(['name' => 'Real Member', 'phone' => '9840011111']);
+    $msg = \Library\SampleData::add(T::app(), APP_ROOT . '/sample');
+    T::ok(str_starts_with($msg, 'Sample data: added 12 books and 5 members'), 'reports what it added: ' . $msg);
+    T::eq('Sample data: already added, nothing to do.', \Library\SampleData::add(T::app(), APP_ROOT . '/sample'), 'second run adds nothing');
+    $db = T::db();
+    T::eq(13, (int) $db->value('SELECT COUNT(*) FROM books'), '12 sample books next to the one already there');
+    T::eq(12, (int) $db->value("SELECT COUNT(*) FROM books WHERE cover IS NOT NULL AND barcode LIKE 'SAMPLE%'"), 'every sample book has a cover');
+    foreach ($db->all('SELECT cover FROM books WHERE cover IS NOT NULL') as $c) {
+        T::ok(T::app()->covers()->path($c['cover']) !== null, 'cover file stored');
+    }
+    T::eq('My own book', $lib->book($mine)['title'], 'existing book untouched');
+    T::eq('Real Member', $lib->member($me)['name'], 'existing member untouched');
+    T::eq(5, (int) $db->value("SELECT COUNT(*) FROM members WHERE name LIKE '% Sample'"), 'five sample members');
+    T::eq(4, (int) $db->value("SELECT COUNT(*) FROM members WHERE name LIKE '% Sample' AND photo IS NOT NULL"), 'four with photos');
+    T::eq(5, (int) $db->value('SELECT COUNT(*) FROM loans WHERE returned_at IS NULL'), 'five books out');
+    T::eq(1, (int) $db->value('SELECT COUNT(*) FROM loans WHERE returned_at IS NULL AND due_on < ?', [date('Y-m-d')]), 'one late');
+    T::eq(5, (int) $db->value('SELECT COUNT(*) FROM loans WHERE returned_at IS NOT NULL'), 'five returned');
+    T::eq(1, (int) $db->value("SELECT COUNT(*) FROM holds WHERE status = 'waiting'"), 'one waiting hold');
+    T::eq(1, (int) $db->value("SELECT COUNT(*) FROM holds WHERE status = 'ready'"), 'one book kept for its holder');
+    T::eq(1, (int) $db->value('SELECT COUNT(*) FROM members WHERE renew_requested_at IS NOT NULL'), 'one renewal request');
+    T::eq(0, (int) $db->value("SELECT COUNT(*) FROM sms_outbox WHERE status = 'queued'"), 'no texts go out');
+    $stats = $lib->stats();
+    T::eq(1, (int) $stats['renew_requests'], 'dashboard counts the renewal request');
+
+    foreach (['9000000001' => '1111', '9000000002' => '2222', '9000000003' => '3333', '9000000004' => '4444'] as $phone => $pin) {
+        $r = member_sign_in((string) $phone, $pin);
+        T::eq('/me', $r->headers['Location'] ?? '', "sample member $phone signs in");
+        foreach (['/me', '/me/history', '/me/books', '/me/card', '/me/messages', '/me/profile'] as $p) {
+            T::eq(200, T::req('GET', $p)->status, "$phone: GET $p");
+        }
+    }
+    member_sign_in('9000000003', '3333');
+    T::ok(str_contains(T::req('GET', '/me')->body, 'Sivagamiyin Sabatham'), 'Chitra sees the book kept for her');
+    $r = member_sign_in('9000000005', '1234');
+    T::ok(str_contains($r->body . T::req('GET', '/login?as=member')->body, 'have a sign-in PIN yet'), 'Ezhil has no PIN yet');
+
+    sign_in('9876543210', '2468');
+    foreach (['/', '/books', '/books?filter=held', '/members', '/members?filter=renew', '/lend', '/settings'] as $p) {
+        $r = T::req('GET', $p);
+        T::eq(200, $r->status, "staff GET $p");
+        T::ok(!str_contains($r->body, 'Warning:') && !str_contains($r->body, 'Notice:'), "$p has no PHP warnings");
+    }
+};
+
 $tests['every screen renders for phones and desktops'] = function () {
     setup_library();
     $lib = T::lib();

@@ -5,6 +5,10 @@ set -e
 DB_PATH="${LIBRARY_DB_PATH:-/app/storage/library.sqlite}"
 DATA_DIR="$(dirname "$DB_PATH")"
 mkdir -p "$DATA_DIR/sessions" "$DATA_DIR/covers" "$DATA_DIR/photos" /app/storage/logs
+# SEED_SAMPLE_DATA=1 adds sample books and members once (bin/seed.php). It never removes anything.
+if [ "${SEED_SAMPLE_DATA:-}" = "1" ]; then
+  php bin/seed.php || echo "Sample data: could not be added."
+fi
 exec php \
   -d session.save_path="$DATA_DIR/sessions" \
   -d expose_php=0 \
