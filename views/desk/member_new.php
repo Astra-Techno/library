@@ -2,7 +2,7 @@
 <h1 class="d-h1"><?= e(tx('Add new member')) ?></h1>
 
 <?php if ($error): ?>
-<p class="d-alert" role="alert"><?= icon('alert', 30) ?><span><?= e($error) ?></span></p>
+<p class="d-alert" role="alert"><?= icon('alert', 24) ?><span><?= e($error) ?></span></p>
 <?php endif; ?>
 
 <form class="d-form" method="post" action="<?= e(url('/desk/members')) ?>" data-busy>
@@ -15,5 +15,5 @@
     <span class="d-label"><?= e(tx('Phone number')) ?></span>
     <input type="tel" name="phone" value="<?= e($old['phone'] ?? '') ?>" inputmode="tel" autocomplete="off" required maxlength="20">
   </label>
-  <button type="submit" class="d-btn d-btn-teal d-btn-xl"><?= icon('check', 36) ?><span><?= e(tx('Save member')) ?></span></button>
+  <button type="submit" class="d-btn d-btn-teal d-btn-xl"><?= icon('check', 24) ?><span><?= e(tx('Save member')) ?></span></button>
 </form>

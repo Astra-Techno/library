@@ -1,10 +1,10 @@
-<?php /** Help: the four jobs in plain words, text size, language, office tools and sign out. */ ?>
+<?php /** Help: the four jobs in plain words, text size, language and sign out. */ ?>
 <h1 class="d-h1"><?= e(tx('How to use')) ?></h1>
 <ol class="d-steps">
-  <li><?= icon('book-out', 34) ?><span><?= e(tx('Issue a book: scan the member card, then scan each book, then press Confirm.')) ?></span></li>
-  <li><?= icon('book-in', 34) ?><span><?= e(tx('Return a book: scan the book, check the name, then press Confirm.')) ?></span></li>
-  <li><?= icon('scan', 34) ?><span><?= e(tx('No camera? Type the number in the big white box.')) ?></span></li>
-  <li><?= icon('home', 34) ?><span><?= e(tx('Lost? Press Home at the bottom. Nothing is saved until you press Confirm.')) ?></span></li>
+  <li><?= icon('book-out', 24) ?><span><?= e(tx('Issue a book: scan the member card, then scan each book, then press Confirm.')) ?></span></li>
+  <li><?= icon('book-in', 24) ?><span><?= e(tx('Return a book: scan the book, check the name, then press Confirm.')) ?></span></li>
+  <li><?= icon('scan', 24) ?><span><?= e(tx('No camera? Type the number in the big white box.')) ?></span></li>
+  <li><?= icon('home', 24) ?><span><?= e(tx('Lost? Press Home at the bottom. Nothing is saved until you press Confirm.')) ?></span></li>
 </ol>
 
 <section class="d-card">
@@ -26,8 +26,8 @@
   </form>
 </section>
 
-<a class="d-btn d-btn-outline" href="<?= e(url('/dashboard')) ?>"><?= icon('settings', 30) ?><span><?= e(tx('Office tools')) ?><small><?= e(tx('Book list, settings and late books')) ?></small></span></a>
+<p class="d-note"><?= icon('home', 20) ?><span><?= e(tx('Everything else is in the tabs: Books, Members and Settings.')) ?></span></p>
 <form method="post" action="<?= e(url('/logout')) ?>">
   <?= csrf_field() ?>
-  <button type="submit" class="d-btn d-btn-outline"><?= icon('logout', 30) ?><span><?= e(tx('Sign out')) ?></span></button>
+  <button type="submit" class="d-btn d-btn-outline"><?= icon('logout', 24) ?><span><?= e(tx('Sign out')) ?></span></button>
 </form>

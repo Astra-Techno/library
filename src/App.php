@@ -127,8 +127,8 @@ final class App
         $r->get('/join', [$join, 'form']);
         $r->post('/join', [$join, 'store']);
 
-        // Staff home: the desk, big buttons like a cash machine. The full dashboard moved to /dashboard.
-        $r->get('/', [$desk, 'home']);
+        // Staff home: the dashboard, with the four big desk buttons on top.
+        $r->get('/', [$home, 'index']);
         $r->get('/dashboard', [$home, 'index']);
         $r->post('/desk/lang', [$desk, 'setLang']);
         $r->get('/desk/help', [$desk, 'help']);
@@ -366,21 +366,20 @@ final class App
         return url($fallback);
     }
 
-    /** The desk screens (and the staff home) show problems on their own big-button screen. */
+    /** The desk steps show problems on their own big-button screen. */
     public static function isDeskPath(string $path): bool
     {
-        return $path === '/' || $path === '/desk' || str_starts_with($path, '/desk/');
+        return $path === '/desk' || str_starts_with($path, '/desk/');
     }
 
     private function deskError(int $status, string $message): Response
     {
-        $html = View::render('desk/message', [
+        $html = Desk::page('desk/message', [
             'title' => $status === 404 ? Desk::t('Not found') : Desk::t('Something went wrong'),
             'tone' => 'error',
             'text' => $message,
             'actions' => [[url('/'), Desk::t('Home'), 'home']],
-            'lang' => Desk::lang(),
-        ], 'desk/layout');
+        ]);
         return new Response($html, $status);
     }
 

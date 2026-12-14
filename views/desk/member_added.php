@@ -9,5 +9,5 @@
   <p class="d-cardno" data-card><?= e($member['card_no']) ?></p>
   <p class="d-small"><?= e(tx('Give this card number to the member.')) ?></p>
 </section>
-<a class="d-btn d-btn-navy" href="<?= e(url('/desk/issue/books', ['member' => $member['id']])) ?>"><?= icon('book-out', 34) ?><span><?= e(tx('Issue a book')) ?></span></a>
-<a class="d-btn d-btn-teal d-btn-xl" href="<?= e(url('/')) ?>"><?= icon('home', 34) ?><span><?= e(tx('Home')) ?></span></a>
+<a class="d-btn d-btn-navy" href="<?= e(url('/desk/issue/books', ['member' => $member['id']])) ?>"><?= icon('book-out', 24) ?><span><?= e(tx('Issue a book')) ?></span></a>
+<a class="d-btn d-btn-teal d-btn-xl" href="<?= e(url('/')) ?>"><?= icon('home', 24) ?><span><?= e(tx('Home')) ?></span></a>

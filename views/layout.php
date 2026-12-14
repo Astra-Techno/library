@@ -17,7 +17,7 @@ $tabs = $forMember ? [
     'me-card' => ['/me/card', 'Card', 'card'],
     'me-profile' => ['/me/profile', 'Me', 'user'],
 ] : [
-    'home' => ['/dashboard', 'Office', 'home'],
+    'home' => ['/', 'Home', 'home'],
     'books' => ['/books', 'Books', 'book'],
     'members' => ['/members', 'Members', 'user'],
     'settings' => ['/settings', 'Settings', 'settings'],
@@ -28,8 +28,7 @@ $topnav = $forMember ? [
     'me-card' => ['/me/card', 'My card'],
     'me-profile' => ['/me/profile', 'Profile'],
 ] : [
-    'desk' => ['/', 'Desk'],
-    'home' => ['/dashboard', 'Office'],
+    'home' => ['/', 'Home'],
     'books' => ['/books', 'Books'],
     'members' => ['/members', 'Members'],
     'lend' => ['/lend', 'Lend & return'],
@@ -60,6 +59,7 @@ $topnav = $forMember ? [
 <?php endif; ?>
 <link rel="preload" href="<?= e(url('/assets/fonts/inter-latin.woff2')) ?>" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="<?= e(asset('/assets/app.css')) ?>">
+<link rel="stylesheet" href="<?= e(asset('/assets/desk.css')) ?>">
 <?php if ($brand->isCustom()): ?>
 <link rel="stylesheet" href="<?= e(url('/brand.css', ['v' => $look])) ?>">
 <?php endif; ?>

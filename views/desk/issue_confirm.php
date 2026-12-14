@@ -24,6 +24,6 @@
   <?= csrf_field() ?>
   <input type="hidden" name="member" value="<?= (int) $member['id'] ?>">
   <input type="hidden" name="books" value="<?= e(implode(',', array_map(static fn (array $b) => (int) $b['id'], $books))) ?>">
-  <button type="submit" class="d-btn d-btn-teal d-btn-xl"><?= icon('check', 36) ?><span><?= e(tx('Confirm issue')) ?></span></button>
+  <button type="submit" class="d-btn d-btn-teal d-btn-xl"><?= icon('check', 24) ?><span><?= e(tx('Confirm issue')) ?></span></button>
 </form>
-<a class="d-btn d-btn-outline" href="<?= e(url('/')) ?>"><?= icon('x', 32) ?><span><?= e(tx('Cancel')) ?></span></a>
+<a class="d-btn d-btn-outline" href="<?= e(url('/')) ?>"><?= icon('x', 24) ?><span><?= e(tx('Cancel')) ?></span></a>

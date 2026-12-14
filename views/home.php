@@ -13,6 +13,27 @@
   </div>
 </div>
 
+
+<?php
+$lang = \Library\Desk::lang();
+$actions = [
+    ['/desk/issue', 'Issue book', 'book-out', 'Scan the card, then the books.'],
+    ['/desk/return', 'Return book', 'book-in', 'Scan the book and confirm.'],
+    ['/books', 'Find book', 'search', 'Every book, its shelf and who has it.'],
+    ['/members', 'Members', 'users', 'Cards, borrowed books and new members.'],
+];
+?>
+<nav class="actions" aria-label="<?= e(tx('What would you like to do?')) ?>" lang="<?= e($lang) ?>">
+  <?php foreach ($actions as $i => [$href, $label, $ic, $note]): ?>
+  <a class="action<?= $i === 0 ? ' is-primary' : '' ?>" href="<?= e(url($href)) ?>">
+    <span class="action-ic"><?= icon($ic, 26) ?></span>
+    <span class="action-name"><?= e(tx($label)) ?></span>
+    <span class="action-other" lang="<?= $lang === 'ta' ? 'en' : 'ta' ?>"><?= e(\Library\Desk::other($label)) ?></span>
+    <span class="action-note"><?= e(tx($note)) ?></span>
+  </a>
+  <?php endforeach; ?>
+</nav>
+
 <form class="searchbar" action="<?= e(url('/search')) ?>" method="get" role="search">
   <label class="search">
     <?= icon('search', 20) ?>
@@ -23,22 +44,16 @@
   <button type="submit" class="btn btn-dark only-wide">Search</button>
 </form>
 
-<div class="quick">
-  <a class="tile is-primary" href="<?= e(url('/lend')) ?>">
-    <span class="tile-ic"><?= icon('arrow-right', 22) ?></span>
-    <span class="tile-name">Lend <br class="only-phone">a book</span>
-    <span class="tile-note">Pick a member, scan or search the book, done.</span>
-  </a>
-  <a class="tile" href="<?= e(url('/books', ['filter' => 'out'])) ?>">
-    <span class="tile-ic"><?= icon('arrow-left', 22) ?></span>
-    <span class="tile-name">Take <br class="only-phone">back</span>
-    <span class="tile-note">Find the book and press Returned.</span>
-  </a>
-  <a class="tile" href="<?= e(url('/books/new')) ?>">
-    <span class="tile-ic"><?= icon('plus', 22) ?></span>
-    <span class="tile-name">Add <br class="only-phone">book</span>
-    <span class="tile-note">Type the title and author. Nothing else is required.</span>
-  </a>
+<div class="home-tools">
+  <form class="lang-switch" method="post" action="<?= e(url('/desk/lang')) ?>" aria-label="<?= e(tx('Language')) ?>">
+    <?= csrf_field() ?>
+    <input type="hidden" name="back" value="<?= e(url('/')) ?>">
+    <?php foreach (\Library\Desk::LANGS as $code => $name): ?>
+    <button type="submit" name="lang" value="<?= e($code) ?>" lang="<?= e($code) ?>" class="<?= $lang === $code ? 'is-on' : '' ?>" aria-pressed="<?= $lang === $code ? 'true' : 'false' ?>"><?= e($name) ?></button>
+    <?php endforeach; ?>
+  </form>
+  <a class="chip-link" href="<?= e(url('/books/new')) ?>"><?= icon('plus', 18) ?><span><?= e(tx('Add book')) ?></span></a>
+  <a class="chip-link" href="<?= e(url('/desk/help')) ?>"><?= icon('help', 18) ?><span><?= e(tx('Help')) ?></span></a>
 </div>
 
 <div class="stats">

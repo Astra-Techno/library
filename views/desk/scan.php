@@ -35,7 +35,7 @@ $bookHits = $bookHits ?? [];
 <p class="d-hint"><?= e($hint) ?></p>
 
 <?php if (!empty($error)): ?>
-<p class="d-alert" role="alert"><?= icon('alert', 30) ?><span><?= e($error) ?></span></p>
+<p class="d-alert" role="alert"><?= icon('alert', 24) ?><span><?= e($error) ?></span></p>
 <?php endif; ?>
 
 <form class="d-form" method="get" action="<?= e($action) ?>" data-busy>
@@ -47,7 +47,7 @@ $bookHits = $bookHits ?? [];
     <input id="q" type="search" name="q" value="<?= e($error ? $q : '') ?>" placeholder="<?= e($placeholder) ?>" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" autofocus required>
   </label>
   <div class="d-row">
-    <button type="button" class="d-btn d-btn-teal" data-scan="#q" hidden><?= icon('scan', 32) ?><span><?= e(tx('Scan with camera')) ?></span></button>
+    <button type="button" class="d-btn d-btn-teal" data-scan="#q" data-fail="<?= e(tx('Could not open the camera. Please type the number.')) ?>" hidden><?= icon('scan', 24) ?><span><?= e(tx('Scan with camera')) ?></span></button>
     <button type="submit" class="d-btn <?= $picked ? 'd-btn-outline' : 'd-btn-navy' ?>"><?= icon($picked ? 'plus' : 'arrow-right', 32) ?><span><?= e($picked ? tx('Add book') : tx('Next')) ?></span></button>
   </div>
 </form>
@@ -57,10 +57,10 @@ $bookHits = $bookHits ?? [];
   <h2 class="d-h2"><?= e(tx('Pick one')) ?></h2>
   <ul class="d-list">
     <?php foreach ($memberHits as $m): ?>
-    <li><a class="d-pick" href="<?= e($pickUrl($m)) ?>"><?= partial('desk/_member', ['m' => $m]) ?><?= icon('chevron-right', 32) ?></a></li>
+    <li><a class="d-pick" href="<?= e($pickUrl($m)) ?>"><?= partial('desk/_member', ['m' => $m]) ?><?= icon('chevron-right', 24) ?></a></li>
     <?php endforeach; ?>
     <?php foreach ($bookHits as $b): $st = \Library\Desk::bookState($b); ?>
-    <li><a class="d-pick" href="<?= e($pickUrl($b)) ?>"><?= partial('desk/_book', ['b' => $b, 'line' => $st['label'] . ($st['line'] !== '' ? ' · ' . $st['line'] : ''), 'tone' => $st['key']]) ?><?= icon('chevron-right', 32) ?></a></li>
+    <li><a class="d-pick" href="<?= e($pickUrl($b)) ?>"><?= partial('desk/_book', ['b' => $b, 'line' => $st['label'] . ($st['line'] !== '' ? ' · ' . $st['line'] : ''), 'tone' => $st['key']]) ?><?= icon('chevron-right', 24) ?></a></li>
     <?php endforeach; ?>
   </ul>
   <?php if (!empty($more)): ?><p class="d-small"><?= e(tx('More were found. Type more of the name to see them.')) ?></p><?php endif; ?>
@@ -68,5 +68,5 @@ $bookHits = $bookHits ?? [];
 <?php endif; ?>
 
 <?php if (!empty($next)): ?>
-<a class="d-btn d-btn-teal d-btn-xl" href="<?= e($next) ?>"><span><?= e(tx('Next')) ?></span><?= icon('arrow-right', 34) ?></a>
+<a class="d-btn d-btn-teal d-btn-xl" href="<?= e($next) ?>"><span><?= e(tx('Next')) ?></span><?= icon('arrow-right', 24) ?></a>
 <?php endif; ?>

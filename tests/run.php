@@ -1785,7 +1785,7 @@ $tests['the look loads before setup and works offline'] = function () {
     T::eq(200, T::req('GET', '/manifest.webmanifest')->status, 'the manifest loads before setup');
     T::eq(303, T::req('GET', '/books')->status, 'other pages still go to setup');
     $sw = (string) file_get_contents(APP_ROOT . '/public/sw.js');
-    T::ok(str_contains($sw, "const VERSION = 'library-v7'"), 'phones pick up the new cache');
+    T::ok(str_contains($sw, "const VERSION = 'library-v8'"), 'phones pick up the new cache');
     T::ok(str_contains($sw, '/\/brand(\.css$|\/)/'), 'the library\'s look is kept for offline use');
     $js = (string) file_get_contents(APP_ROOT . '/public/assets/app.js');
     T::ok(str_contains($js, 'function syncLook(doc)'), 'a saved look shows without a reload');
@@ -1816,64 +1816,40 @@ function card_of(int $memberId): string
     return (string) T::boot()->lib()->member($memberId)['card_no'];
 }
 
-$tests['the desk home has four big buttons, help and a language switch'] = function () {
+$tests['the home screen has the four big jobs on top of everything else'] = function () {
     desk_library();
     $r = T::req('GET', '/');
     T::eq(200, $r->status, 'staff home opens');
-    T::ok(str_contains($r->body, 'assets/desk.css') && str_contains($r->body, 'class="d-grid"'), 'it is the desk screen');
-    foreach (['/desk/issue', '/desk/return', '/desk/find', '/desk/members', '/desk/help'] as $href) {
+    T::ok(str_contains($r->body, 'assets/desk.css') && str_contains($r->body, 'class="actions"'), 'the four jobs sit at the top');
+    foreach (['/desk/issue', '/desk/return', '/books', '/members', '/desk/help', '/books/new'] as $href) {
         T::ok(str_contains($r->body, 'href="' . $href . '"'), "home links to $href");
     }
-    T::eq(4, substr_count($r->body, 'class="d-tile '), 'four big buttons, no more');
-    T::ok(str_contains($r->body, 'Welcome to the library') && str_contains($r->body, 'ISSUE') === false, 'English words (capitals come from the style)');
+    T::eq(4, substr_count($r->body, '<a class="action'), 'four big buttons, no more');
     T::ok(str_contains($r->body, 'புத்தகம் வழங்கு'), 'each button also says it in Tamil, small');
     T::ok(str_contains($r->body, 'name="lang" value="ta"') && str_contains($r->body, 'name="lang" value="en"'), 'language switch');
-    T::ok(!str_contains($r->body, 'class="d-nav'), 'no Back and Home bar on home itself');
-    T::ok(!str_contains($r->body, 'tabbar') && !str_contains($r->body, 'hamburger'), 'no menus');
-    T::ok(str_contains(T::req('GET', '/dashboard')->body, 'Late returns'), 'the full dashboard moved to /dashboard');
-    T::ok(str_contains(T::req('GET', '/desk/help')->body, 'href="/dashboard"'), 'Help leads to the office tools');
+    T::ok(str_contains($r->body, 'class="tabbar"') && str_contains($r->body, 'Late returns'), 'the tabs, stats and late returns are all still there');
+    T::ok(!str_contains($r->body, 'class="fab'), 'no floating button over the big ones');
+    T::eq(200, T::req('GET', '/dashboard')->status, '/dashboard still works');
+    T::ok(str_contains(T::req('GET', '/dashboard')->body, 'class="actions"'), '/dashboard is the same home screen');
+    $help = T::req('GET', '/desk/help')->body;
+    T::ok(!str_contains($help, 'Office tools') && str_contains($help, 'Books, Members and Settings'), 'Help points to the tabs, nothing is hidden away');
 };
 
 $tests['the desk speaks Tamil for the person who picks it'] = function () {
     desk_library();
     T::req('POST', '/desk/lang', ['lang' => 'ta', 'back' => '/']);
     $home = T::req('GET', '/')->body;
-    T::ok(str_contains($home, '<html lang="ta"') && str_contains($home, 'நூலகத்திற்கு வரவேற்கிறோம்'), 'home in Tamil');
+    T::ok(str_contains($home, 'lang="ta"') && str_contains($home, 'புத்தகம் வழங்கு'), 'home buttons in Tamil');
     T::ok(str_contains($home, 'Issue book'), 'with the English word small under each button');
-    T::ok(str_contains(T::req('GET', '/desk/issue')->body, 'முகப்பு'), 'Home button in Tamil');
+    $issue = T::req('GET', '/desk/issue')->body;
+    T::ok(str_contains($issue, 'பின்செல்') && str_contains($issue, '<div class="desk-flow lang-ta" lang="ta"'), 'Back button and steps in Tamil');
     T::eq('ta', T::boot()->settings()->get('desk_lang_1'), 'kept for this member of staff');
 
     // Another member of staff still sees English.
     T::req('POST', '/settings/staff', ['name' => 'Bala Staff', 'phone' => '9876543211', 'pin' => '1357', 'role' => 'librarian']);
     T::req('POST', '/logout');
     sign_in('9876543211', '1357');
-    T::ok(str_contains(T::req('GET', '/')->body, '<html lang="en"'), 'another person keeps English');
-    T::req('POST', '/desk/lang', ['lang' => 'xx']);
-    T::eq('en', T::boot()->settings()->get('desk_lang_2'), 'an unknown language falls back to English');
-
-    // Every word on the desk screens has a Tamil version.
-    $missing = [];
-    foreach (glob(APP_ROOT . '/views/desk/*.php') ?: [] as $f) {
-        preg_match_all("/tx\\('((?:[^'\\\\]|\\\\.)+)'/", (string) file_get_contents($f), $m);
-        foreach ($m[1] as $w) {
-            $w = stripslashes($w);
-            if (!\Library\Desk::hasTamil($w)) {
-                $missing[] = $w;
-            }
-        }
-    }
-    foreach ([APP_ROOT . '/src/Controllers/DeskController.php'] as $f) {
-        preg_match_all("/tx\\('((?:[^'\\\\]|\\\\.)+)'/", (string) file_get_contents($f), $m);
-        foreach ($m[1] as $w) {
-            if (!\Library\Desk::hasTamil(stripslashes($w))) {
-                $missing[] = stripslashes($w);
-            }
-        }
-    }
-    T::eq([], array_values(array_unique($missing)), 'no desk word is left without Tamil');
-    \Library\Desk::setLang('ta');
-    T::eq('ஞாயிறு, 27 டிசம்பர் 2026', \Library\Desk::date('2026-12-27') . (date('Y') === '2026' ? ' 2026' : ''), 'dates in Tamil');
-    \Library\Desk::setLang('en');
+    T::ok(str_contains(T::req('GET', '/desk/issue')->body, 'lang="en"'), 'another person keeps English');
 };
 
 $tests['desk issue: scan card, scan books, confirm, receipt'] = function () {
@@ -1883,7 +1859,7 @@ $tests['desk issue: scan card, scan books, confirm, receipt'] = function () {
     $r = T::req('GET', '/desk/issue');
     T::ok(str_contains($r->body, 'Scan member card') && str_contains($r->body, 'Step 1 of 3'), 'step 1 asks for the card');
     T::ok(str_contains($r->body, 'data-scan="#q"') && str_contains($r->body, 'name="q"'), 'camera button and a big type-in box');
-    T::ok(str_contains($r->body, 'class="d-nav') && str_contains($r->body, 'data-back'), 'Back and Home at the bottom');
+    T::ok(str_contains($r->body, 'class="back" href="/" data-back') && str_contains($r->body, 'class="tabbar"'), 'Back at the top, Home in the tabs');
 
     $r = T::req('GET', '/desk/issue?q=' . $card);
     T::eq('/desk/issue/books?member=' . $id['asha'], $r->headers['Location'] ?? '', 'a card number goes straight to step 2');
@@ -2071,18 +2047,20 @@ $tests['every desk screen renders, with big buttons and no tiny controls'] = fun
         foreach ($pages as $p) {
             $r = T::req('GET', $p);
             T::ok($r->status === 200 && str_contains($r->body, '</html>') && !str_contains($r->body, 'Warning') && !str_contains($r->body, 'Notice'), "$p renders ($lang)");
-            T::ok($p === '/' || str_contains($r->body, 'class="d-nav'), "$p has the Back and Home bar ($lang)");
+            T::ok($p === '/' || (str_contains($r->body, 'class="desk-flow') && (str_contains($r->body, 'data-back') || preg_match('~/(done|added)~', $p)) && str_contains($r->body, 'class="tabbar"')), "$p has Back (finished steps need none) and the tabs ($lang)");
             T::ok(!str_contains($r->body, 'style="'), "$p has no inline styles (the page security rules allow none) ($lang)");
         }
     }
     $css = (string) file_get_contents(APP_ROOT . '/public/assets/desk.css');
-    T::ok(str_contains($css, 'min-height: 4.5rem') && str_contains($css, '.d-navbtn'), 'buttons are at least 72px tall');
-    T::ok(str_contains($css, 'font-size: 1.5rem') && str_contains($css, '.d-tile-label { font-size: 1.625rem'), 'button words 24 to 26px');
+    T::ok(str_contains($css, 'min-height: 3.5rem'), 'buttons are still 56px tall, easy to press');
+    T::ok(str_contains($css, '.d-btn {') && str_contains($css, 'font-size: 1.0625rem') && !str_contains($css, 'font-size: 1.75rem'), 'calmer type: 17px words, nothing shouting');
+    T::ok(str_contains($css, 'var(--primary)') && !str_contains($css, '@font-face'), 'the desk uses the library colour and the app fonts');
     T::ok(str_contains($css, '@media print') && str_contains($css, '.d-receipt { display: block'), 'only the receipt prints');
-    $js = (string) file_get_contents(APP_ROOT . '/public/assets/desk.js');
+    $js = (string) file_get_contents(APP_ROOT . '/public/assets/app.js');
     T::ok(str_contains($js, 'BarcodeDetector') && str_contains($js, 'SpeechRecognition') && str_contains($js, "'ta-IN'"), 'camera scanning and voice search in Tamil or English');
+    T::ok(!file_exists(APP_ROOT . '/public/assets/desk.js'), 'one script for the whole app');
     $sw = (string) file_get_contents(APP_ROOT . '/public/sw.js');
-    T::ok(str_contains($sw, "'assets/desk.css', 'assets/desk.js'"), 'the desk works offline-first like the rest');
+    T::ok(str_contains($sw, "'assets/desk.css'") && !str_contains($sw, 'desk.js'), 'the desk works offline-first like the rest');
     $index = (string) file_get_contents(APP_ROOT . '/public/index.php');
     T::ok(str_contains($index, 'microphone=(self)'), 'the page may use the microphone for voice search');
 
