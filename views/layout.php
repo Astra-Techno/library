@@ -17,7 +17,7 @@ $tabs = $forMember ? [
     'me-card' => ['/me/card', 'Card', 'card'],
     'me-profile' => ['/me/profile', 'Me', 'user'],
 ] : [
-    'home' => ['/', 'Home', 'home'],
+    'home' => ['/dashboard', 'Office', 'home'],
     'books' => ['/books', 'Books', 'book'],
     'members' => ['/members', 'Members', 'user'],
     'settings' => ['/settings', 'Settings', 'settings'],
@@ -28,7 +28,8 @@ $topnav = $forMember ? [
     'me-card' => ['/me/card', 'My card'],
     'me-profile' => ['/me/profile', 'Profile'],
 ] : [
-    'home' => ['/', 'Home'],
+    'desk' => ['/', 'Desk'],
+    'home' => ['/dashboard', 'Office'],
     'books' => ['/books', 'Books'],
     'members' => ['/members', 'Members'],
     'lend' => ['/lend', 'Lend & return'],

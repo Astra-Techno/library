@@ -7,6 +7,7 @@ namespace Library;
 use Library\Controllers\AuthController;
 use Library\Controllers\BrandController;
 use Library\Controllers\BookController;
+use Library\Controllers\DeskController;
 use Library\Controllers\HomeController;
 use Library\Controllers\JoinController;
 use Library\Controllers\LendController;
@@ -110,6 +111,7 @@ final class App
         $join = new JoinController($this);
         $mine = new MeController($this);
         $look = new BrandController($this);
+        $desk = new DeskController($this);
 
         $r->get('/setup', [$auth, 'setupForm']);
         $r->post('/setup', [$auth, 'setup']);
@@ -125,7 +127,30 @@ final class App
         $r->get('/join', [$join, 'form']);
         $r->post('/join', [$join, 'store']);
 
-        $r->get('/', [$home, 'index']);
+        // Staff home: the desk, big buttons like a cash machine. The full dashboard moved to /dashboard.
+        $r->get('/', [$desk, 'home']);
+        $r->get('/dashboard', [$home, 'index']);
+        $r->post('/desk/lang', [$desk, 'setLang']);
+        $r->get('/desk/help', [$desk, 'help']);
+        $r->get('/desk/issue', [$desk, 'issue']);
+        $r->get('/desk/issue/books', [$desk, 'issueBooks']);
+        $r->get('/desk/issue/add', [$desk, 'issueAdd']);
+        $r->get('/desk/issue/confirm', [$desk, 'issueConfirm']);
+        $r->post('/desk/issue', [$desk, 'issueStore']);
+        $r->get('/desk/issue/done', [$desk, 'issueDone']);
+        $r->post('/desk/issue/undo', [$desk, 'issueUndo']);
+        $r->get('/desk/return', [$desk, 'giveBack']);
+        $r->get('/desk/return/confirm', [$desk, 'returnConfirm']);
+        $r->post('/desk/return', [$desk, 'returnStore']);
+        $r->get('/desk/return/done', [$desk, 'returnDone']);
+        $r->get('/desk/find', [$desk, 'find']);
+        $r->get('/desk/find/{id}', [$desk, 'findBook']);
+        $r->get('/desk/members', [$desk, 'members']);
+        $r->get('/desk/members/search', [$desk, 'memberSearch']);
+        $r->get('/desk/members/new', [$desk, 'memberNew']);
+        $r->post('/desk/members', [$desk, 'memberStore']);
+        $r->get('/desk/members/{id}', [$desk, 'member']);
+        $r->get('/desk/members/{id}/added', [$desk, 'memberAdded']);
         $r->get('/search', [$home, 'search']);
         $r->get('/late', [$home, 'late']);
         $r->get('/how-it-works', [$home, 'help']);
@@ -229,6 +254,7 @@ final class App
             if ($this->settings->isSetUp() && !$look && !in_array($request->path, self::PUBLIC_PATHS, true) && ($stop = $this->gate($request))) {
                 return $stop;
             }
+            Desk::setLang(($id = $this->auth->user()['id'] ?? null) !== null ? $this->settings->get('desk_lang_' . (int) $id) : 'en');
             if ($request->method === 'POST' && !Csrf::check($request)) {
                 return $this->fail($request, 'This page was open too long. Please try again.', 419);
             }
@@ -244,9 +270,12 @@ final class App
         } catch (RuleError $e) {
             return $this->fail($request, $e->getMessage(), 422);
         } catch (HttpError $e) {
-            return $this->errorPage($e->status, $e->getMessage());
+            return self::isDeskPath($request->path) ? $this->deskError($e->status, $e->getMessage()) : $this->errorPage($e->status, $e->getMessage());
         } catch (\Throwable $e) {
             error_log('[library] ' . $e);
+            if (self::isDeskPath($request->path)) {
+                return $this->deskError(500, $this->debug() ? $e->getMessage() : Desk::t('Something went wrong'));
+            }
             return $this->errorPage(500, $this->debug() ? $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine() : 'Something went wrong. Please try again.');
         }
     }
@@ -335,6 +364,24 @@ final class App
             return $path . ($q ? '?' . $q : '');
         }
         return url($fallback);
+    }
+
+    /** The desk screens (and the staff home) show problems on their own big-button screen. */
+    public static function isDeskPath(string $path): bool
+    {
+        return $path === '/' || $path === '/desk' || str_starts_with($path, '/desk/');
+    }
+
+    private function deskError(int $status, string $message): Response
+    {
+        $html = View::render('desk/message', [
+            'title' => $status === 404 ? Desk::t('Not found') : Desk::t('Something went wrong'),
+            'tone' => 'error',
+            'text' => $message,
+            'actions' => [[url('/'), Desk::t('Home'), 'home']],
+            'lang' => Desk::lang(),
+        ], 'desk/layout');
+        return new Response($html, $status);
     }
 
     public function errorPage(int $status, string $message): Response

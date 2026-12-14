@@ -640,7 +640,7 @@ $tests['people join online and get a card straight away'] = function () {
 
     // Staff see them, and the admin can close the page.
     sign_in('9876543210', '2468');
-    T::ok(str_contains(T::req('GET', '/')->body, 'joined online this week'), 'home tells staff about new members');
+    T::ok(str_contains(T::req('GET', '/dashboard')->body, 'joined online this week'), 'home tells staff about new members');
     $r = T::req('GET', '/members?filter=online');
     T::ok(str_contains($r->body, 'Lakshmi Narayanan'), 'Joined online list');
     $r = T::req('GET', '/settings');
@@ -965,12 +965,12 @@ $tests['members ask for a card renewal'] = function () {
     T::ok(str_contains(T::json('/me/card/renew')['message'] ?? '', 'already'), 'once is enough');
 
     sign_in('9876543210', '2468');
-    T::ok(str_contains(T::req('GET', '/')->body, '1 member asked to renew'), 'staff home shows the request');
+    T::ok(str_contains(T::req('GET', '/dashboard')->body, '1 member asked to renew'), 'staff home shows the request');
     T::ok(str_contains(T::req('GET', '/members?filter=renew')->body, 'Meena Kumari'), 'Asked to renew list');
     T::ok(str_contains(T::req('GET', "/members/$m")->body, 'asked in the app to renew'), 'member page says so');
     T::req('POST', "/members/$m/renew");
     T::eq(null, T::db()->value('SELECT renew_requested_at FROM members WHERE id = ?', [$m]), 'request cleared by renewing');
-    T::ok(!str_contains(T::req('GET', '/')->body, 'asked to renew'), 'gone from home');
+    T::ok(!str_contains(T::req('GET', '/dashboard')->body, 'asked to renew'), 'gone from home');
 
     member_sign_in('9840011111', '1234');
     $page = T::req('GET', '/me')->body;
@@ -1014,7 +1014,7 @@ $tests['holds: wait in line, kept at the desk, then lent'] = function () {
     $j = T::json("/loans/$loan/return");
     T::ok(str_contains($j['message'] ?? '', 'Keep it at the desk for Meena Kumari'), 'desk told who it is for');
     T::eq('held', \Library\Library::bookStatus($lib->book($b))['key'], 'shows as kept');
-    T::ok(str_contains(T::req('GET', '/')->body, '1 book to keep at the desk'), 'staff home counts it');
+    T::ok(str_contains(T::req('GET', '/dashboard')->body, '1 book to keep at the desk'), 'staff home counts it');
     T::ok(str_contains(T::req('GET', '/books?filter=held')->body, 'Ponniyin Selvan'), 'Kept for holds list');
     $j = T::json('/lend', ['member_id' => $bob, 'book_id' => $b, 'due' => '14']);
     T::eq(422, $j['status'], 'someone else cannot borrow it');
@@ -1408,23 +1408,23 @@ $tests['the app knows when it is open inside the phone app'] = function () {
     setup_library();
     sign_in('9876543210', '2468');
 
-    $web = T::req('GET', '/');
+    $web = T::req('GET', '/dashboard');
     T::ok(str_contains($web->body, '<html lang="en">'), 'a browser gets the plain page');
     T::ok(str_contains($web->body, 'Add to Home screen'), 'and the install hint while the library is empty');
     T::ok(!isset($web->headers['Set-Cookie']), 'no cookie for browsers');
 
-    $app = T::req('GET', '/', [], ['user-agent' => APPIFY_UA]);
+    $app = T::req('GET', '/dashboard', [], ['user-agent' => APPIFY_UA]);
     T::ok(str_contains($app->body, '<html lang="en" class="in-app">'), 'the AppifyWeb24 app is recognised by its user agent');
     T::ok(!str_contains($app->body, 'Add to Home screen'), 'no "Add to Home screen" hint inside the app');
 
-    $start = T::req('GET', '/?app=1');
+    $start = T::req('GET', '/dashboard?app=1');
     T::ok(str_contains($start->body, 'class="in-app"'), 'the app start address ?app=1 counts too');
     T::ok(str_starts_with($start->headers['Set-Cookie'] ?? '', 'library_app=1; Path=/;'), 'and is remembered with a cookie');
     T::ok(str_contains(T::req('GET', '/books', [], ['cookie' => 'library_session=x; library_app=1'])->body, 'class="in-app"'), 'later pages know from the cookie');
-    $off = T::req('GET', '/?app=0', [], ['cookie' => 'library_app=1']);
+    $off = T::req('GET', '/dashboard?app=0', [], ['cookie' => 'library_app=1']);
     T::ok(!str_contains($off->body, 'class="in-app"'), '?app=0 goes back to the browser look');
     T::ok(str_contains($off->headers['Set-Cookie'] ?? '', 'Max-Age=0'), 'and forgets the cookie');
-    T::ok(!str_contains(T::req('GET', '/', [], ['user-agent' => 'Mozilla/5.0 (Linux; Android 14; wv) Chrome/126 Mobile'])->body, 'class="in-app"'), 'other in-app browsers are not taken for it');
+    T::ok(!str_contains(T::req('GET', '/dashboard', [], ['user-agent' => 'Mozilla/5.0 (Linux; Android 14; wv) Chrome/126 Mobile'])->body, 'class="in-app"'), 'other in-app browsers are not taken for it');
 
     // Another wrapper's name can be set in config.php.
     $other = new \Library\Request('GET', '/', [], [], ['user-agent' => 'Mozilla/5.0 MyShellApp/1.0']);
@@ -1597,7 +1597,7 @@ $tests['late lists and member pages show book covers'] = function () {
     $loan = $lib->lend($m, $b, date('Y-m-d', strtotime('+7 days')), null);
     T::db()->run('UPDATE loans SET due_on = ? WHERE id = ?', [date('Y-m-d', strtotime('-3 days')), $loan]);
     $cover = 'src="/books/' . $b . '/cover?v=';
-    T::ok(str_contains(T::req('GET', '/')->body, $cover), 'the late list on Home shows the cover');
+    T::ok(str_contains(T::req('GET', '/dashboard')->body, $cover), 'the late list on Home shows the cover');
     $late = T::req('GET', '/late')->body;
     T::ok(str_contains($late, $cover) && str_contains($late, 'Ravi Shankar'), 'the late page shows the cover and who has it');
     T::ok(str_contains(T::req('GET', "/members/$m")->body, $cover), 'the member\'s page shows covers of their books');
@@ -1609,7 +1609,7 @@ $tests['staff home shows the books due back today'] = function () {
     $m = $lib->saveMember(['name' => 'Kavya Raman', 'phone' => '9840033333']);
     $b = $lib->saveBook(['title' => 'Kurinji Malar']);
     $b2 = $lib->saveBook(['title' => 'Not today']);
-    $page = T::req('GET', '/')->body;
+    $page = T::req('GET', '/dashboard')->body;
     T::ok(str_contains($page, 'Due today') && str_contains($page, 'No books are due back today.'), 'an empty day says so');
     $lib->lend($m, $b, today(), null);
     $lib->lend($m, $b2, date('Y-m-d', strtotime('+5 days')), null);
@@ -1617,7 +1617,7 @@ $tests['staff home shows the books due back today'] = function () {
     $due = $lib->dueTodayLoans();
     T::eq(1, count($due), 'only today\'s book is listed');
     T::eq('Kurinji Malar', $due[0]['title'], 'today\'s book');
-    $page = T::req('GET', '/')->body;
+    $page = T::req('GET', '/dashboard')->body;
     T::ok(str_contains($page, 'data-due-today') && str_contains($page, 'Kurinji Malar'), 'Home shows today\'s book in the Due today strip');
     T::ok(!str_contains($page, '>Not today<'), 'books due later are not in the strip');
     T::ok(str_contains($page, 'class="day-grid"'), 'Due today sits beside Late returns');
@@ -1655,7 +1655,7 @@ $tests['members see each book as a card with a countdown'] = function () {
 
 $tests['fonts come with the app, with Tamil ready'] = function () {
     setup_library();
-    $page = T::req('GET', '/')->body;
+    $page = T::req('GET', '/dashboard')->body;
     T::ok(!str_contains($page, 'fonts.googleapis.com') && !str_contains($page, 'fonts.gstatic.com'), 'no Google Fonts call');
     T::ok(str_contains($page, 'href="/assets/fonts/inter-latin.woff2" as="font"'), 'the main font is preloaded');
     $css = (string) file_get_contents(APP_ROOT . '/public/assets/app.css');
@@ -1689,14 +1689,14 @@ $tests['the library picks its own colour'] = function () {
     T::eq('#0F6E64', \Library\Brand::palette('#0F6E64')['light']['--primary'], 'the standard teal stays as it is');
 
     setup_library();
-    $page = T::req('GET', '/')->body;
+    $page = T::req('GET', '/dashboard')->body;
     T::ok(!str_contains($page, 'brand.css'), 'the standard look needs no extra stylesheet');
     T::ok(str_contains($page, '<meta name="theme-color" content="#0F6E64" media="(prefers-color-scheme: light)">'), 'standard status bar colour');
     T::ok(str_contains(T::req('GET', '/settings')->body, 'data-set-color="#9D174D"'), 'the admin sees ready-made colours');
 
     T::req('POST', '/settings/look', ['brand_color' => '#9d174d']);
     T::eq('#9D174D', T::boot()->settings()->get('brand_color'), 'colour saved');
-    $page = T::req('GET', '/')->body;
+    $page = T::req('GET', '/dashboard')->body;
     T::ok((bool) preg_match('#<link rel="stylesheet" href="/brand\.css\?v=([a-f0-9]{8})">#', $page, $v), 'pages load the library\'s colour');
     T::ok(str_contains($page, '<meta name="theme-color" content="#9D174D" media="(prefers-color-scheme: light)">'), 'the status bar takes the colour');
     $css = T::req('GET', '/brand.css?v=' . ($v[1] ?? ''));
@@ -1785,11 +1785,310 @@ $tests['the look loads before setup and works offline'] = function () {
     T::eq(200, T::req('GET', '/manifest.webmanifest')->status, 'the manifest loads before setup');
     T::eq(303, T::req('GET', '/books')->status, 'other pages still go to setup');
     $sw = (string) file_get_contents(APP_ROOT . '/public/sw.js');
-    T::ok(str_contains($sw, "const VERSION = 'library-v6'"), 'phones pick up the new cache');
+    T::ok(str_contains($sw, "const VERSION = 'library-v7'"), 'phones pick up the new cache');
     T::ok(str_contains($sw, '/\/brand(\.css$|\/)/'), 'the library\'s look is kept for offline use');
     $js = (string) file_get_contents(APP_ROOT . '/public/assets/app.js');
     T::ok(str_contains($js, 'function syncLook(doc)'), 'a saved look shows without a reload');
     T::ok(str_contains($js, "data.set('icon_' + key"), 'the phone sends the icons it made from the logo');
+};
+
+
+// ---------------------------------------------------------------- the desk (cash-machine style screens)
+
+/** A library with two members and three books, signed in as staff. @return array{asha: int, bala: int, b1: int, b2: int, b3: int} */
+function desk_library(): array
+{
+    setup_library();
+    sign_in('9876543210', '2468');
+    $lib = T::boot()->lib();
+    $ids = [
+        'asha' => $lib->saveMember(['name' => 'Asha Kumar', 'phone' => '9000000101']),
+        'bala' => $lib->saveMember(['name' => 'Bala Murugan', 'phone' => '9000000102']),
+        'b1' => $lib->saveBook(['title' => 'Ponniyin Selvan', 'author' => 'Kalki', 'shelf' => 'T-2', 'barcode' => '1001']),
+        'b2' => $lib->saveBook(['title' => 'Sivagamiyin Sabatham', 'author' => 'Kalki', 'shelf' => 'T-3', 'barcode' => '1002']),
+        'b3' => $lib->saveBook(['title' => 'Thirukkural', 'author' => 'Thiruvalluvar', 'shelf' => '', 'barcode' => '1003']),
+    ];
+    return $ids;
+}
+
+function card_of(int $memberId): string
+{
+    return (string) T::boot()->lib()->member($memberId)['card_no'];
+}
+
+$tests['the desk home has four big buttons, help and a language switch'] = function () {
+    desk_library();
+    $r = T::req('GET', '/');
+    T::eq(200, $r->status, 'staff home opens');
+    T::ok(str_contains($r->body, 'assets/desk.css') && str_contains($r->body, 'class="d-grid"'), 'it is the desk screen');
+    foreach (['/desk/issue', '/desk/return', '/desk/find', '/desk/members', '/desk/help'] as $href) {
+        T::ok(str_contains($r->body, 'href="' . $href . '"'), "home links to $href");
+    }
+    T::eq(4, substr_count($r->body, 'class="d-tile '), 'four big buttons, no more');
+    T::ok(str_contains($r->body, 'Welcome to the library') && str_contains($r->body, 'ISSUE') === false, 'English words (capitals come from the style)');
+    T::ok(str_contains($r->body, 'புத்தகம் வழங்கு'), 'each button also says it in Tamil, small');
+    T::ok(str_contains($r->body, 'name="lang" value="ta"') && str_contains($r->body, 'name="lang" value="en"'), 'language switch');
+    T::ok(!str_contains($r->body, 'class="d-nav'), 'no Back and Home bar on home itself');
+    T::ok(!str_contains($r->body, 'tabbar') && !str_contains($r->body, 'hamburger'), 'no menus');
+    T::ok(str_contains(T::req('GET', '/dashboard')->body, 'Late returns'), 'the full dashboard moved to /dashboard');
+    T::ok(str_contains(T::req('GET', '/desk/help')->body, 'href="/dashboard"'), 'Help leads to the office tools');
+};
+
+$tests['the desk speaks Tamil for the person who picks it'] = function () {
+    desk_library();
+    T::req('POST', '/desk/lang', ['lang' => 'ta', 'back' => '/']);
+    $home = T::req('GET', '/')->body;
+    T::ok(str_contains($home, '<html lang="ta"') && str_contains($home, 'நூலகத்திற்கு வரவேற்கிறோம்'), 'home in Tamil');
+    T::ok(str_contains($home, 'Issue book'), 'with the English word small under each button');
+    T::ok(str_contains(T::req('GET', '/desk/issue')->body, 'முகப்பு'), 'Home button in Tamil');
+    T::eq('ta', T::boot()->settings()->get('desk_lang_1'), 'kept for this member of staff');
+
+    // Another member of staff still sees English.
+    T::req('POST', '/settings/staff', ['name' => 'Bala Staff', 'phone' => '9876543211', 'pin' => '1357', 'role' => 'librarian']);
+    T::req('POST', '/logout');
+    sign_in('9876543211', '1357');
+    T::ok(str_contains(T::req('GET', '/')->body, '<html lang="en"'), 'another person keeps English');
+    T::req('POST', '/desk/lang', ['lang' => 'xx']);
+    T::eq('en', T::boot()->settings()->get('desk_lang_2'), 'an unknown language falls back to English');
+
+    // Every word on the desk screens has a Tamil version.
+    $missing = [];
+    foreach (glob(APP_ROOT . '/views/desk/*.php') ?: [] as $f) {
+        preg_match_all("/tx\\('((?:[^'\\\\]|\\\\.)+)'/", (string) file_get_contents($f), $m);
+        foreach ($m[1] as $w) {
+            $w = stripslashes($w);
+            if (!\Library\Desk::hasTamil($w)) {
+                $missing[] = $w;
+            }
+        }
+    }
+    foreach ([APP_ROOT . '/src/Controllers/DeskController.php'] as $f) {
+        preg_match_all("/tx\\('((?:[^'\\\\]|\\\\.)+)'/", (string) file_get_contents($f), $m);
+        foreach ($m[1] as $w) {
+            if (!\Library\Desk::hasTamil(stripslashes($w))) {
+                $missing[] = stripslashes($w);
+            }
+        }
+    }
+    T::eq([], array_values(array_unique($missing)), 'no desk word is left without Tamil');
+    \Library\Desk::setLang('ta');
+    T::eq('ஞாயிறு, 27 டிசம்பர் 2026', \Library\Desk::date('2026-12-27') . (date('Y') === '2026' ? ' 2026' : ''), 'dates in Tamil');
+    \Library\Desk::setLang('en');
+};
+
+$tests['desk issue: scan card, scan books, confirm, receipt'] = function () {
+    $id = desk_library();
+    $card = card_of($id['asha']);
+
+    $r = T::req('GET', '/desk/issue');
+    T::ok(str_contains($r->body, 'Scan member card') && str_contains($r->body, 'Step 1 of 3'), 'step 1 asks for the card');
+    T::ok(str_contains($r->body, 'data-scan="#q"') && str_contains($r->body, 'name="q"'), 'camera button and a big type-in box');
+    T::ok(str_contains($r->body, 'class="d-nav') && str_contains($r->body, 'data-back'), 'Back and Home at the bottom');
+
+    $r = T::req('GET', '/desk/issue?q=' . $card);
+    T::eq('/desk/issue/books?member=' . $id['asha'], $r->headers['Location'] ?? '', 'a card number goes straight to step 2');
+
+    $r = T::req('GET', '/desk/issue?q=nobody');
+    T::eq(422, $r->status, 'unknown card');
+    T::ok(str_contains($r->body, 'No member found for &quot;nobody&quot;.') && str_contains($r->body, 'role="alert"'), 'says so, in big words');
+
+    $r = T::req('GET', '/desk/issue?q=Kumar');
+    T::eq('/desk/issue/books?member=' . $id['asha'], $r->headers['Location'] ?? '', 'one name match picks the member');
+
+    $r = T::req('GET', '/desk/issue/books?member=' . $id['asha']);
+    T::ok(str_contains($r->body, 'Scan book') && str_contains($r->body, 'Asha Kumar') && str_contains($r->body, 'Step 2 of 3'), 'step 2 shows the member and asks for a book');
+    T::ok(!str_contains($r->body, '/desk/issue/confirm'), 'no Next until a book is scanned');
+
+    $r = T::req('GET', '/desk/issue/books?member=' . $id['asha'] . '&q=1001');
+    T::eq('/desk/issue/books?member=' . $id['asha'] . '&books=' . $id['b1'], $r->headers['Location'] ?? '', 'a scanned barcode adds the book');
+    $r = T::req('GET', '/desk/issue/books?member=' . $id['asha'] . '&books=' . $id['b1'] . '&q=1001');
+    T::ok($r->status === 422 && str_contains($r->body, 'already in the list'), 'the same book twice is refused');
+    $r = T::req('GET', '/desk/issue/books?member=' . $id['asha'] . '&books=' . $id['b1'] . '&q=Kalki');
+    T::ok(str_contains($r->body, 'Pick one') && str_contains($r->body, '/desk/issue/add?member='), 'a word that fits two books offers a choice');
+    $r = T::req('GET', '/desk/issue/add?member=' . $id['asha'] . '&books=' . $id['b1'] . '&book=' . $id['b2']);
+    $two = $id['b1'] . '%2C' . $id['b2'];
+    T::eq('/desk/issue/books?member=' . $id['asha'] . '&books=' . $two, $r->headers['Location'] ?? '', 'picking from the list adds it');
+
+    $r = T::req('GET', '/desk/issue/books?member=' . $id['asha'] . '&books=' . $two);
+    T::ok(str_contains($r->body, 'Books to issue') && str_contains($r->body, '(2)') && str_contains($r->body, '/desk/issue/confirm'), 'both books listed, with Next');
+    $r = T::req('GET', '/desk/issue/books?member=' . $id['asha'] . '&books=' . $two . '&drop=' . $id['b2']);
+    T::eq('/desk/issue/books?member=' . $id['asha'] . '&books=' . $id['b1'], $r->headers['Location'] ?? '', 'Remove takes one off');
+
+    $r = T::req('GET', '/desk/issue/confirm?member=' . $id['asha'] . '&books=' . $two);
+    T::ok(str_contains($r->body, 'Check and confirm') && str_contains($r->body, 'Confirm issue') && str_contains($r->body, 'Return by'), 'step 3 shows everything before saving');
+    T::ok(str_contains($r->body, \Library\Desk::date(date('Y-m-d', strtotime('+14 days')))), 'with the return date in words');
+    T::eq(0, (int) T::db()->value('SELECT COUNT(*) FROM loans'), 'nothing saved yet');
+
+    $r = T::req('POST', '/desk/issue', ['member' => $id['asha'], 'books' => $id['b1'] . ',' . $id['b2']]);
+    T::eq(2, (int) T::db()->value('SELECT COUNT(*) FROM loans WHERE returned_at IS NULL'), 'both books lent');
+    T::ok(str_starts_with($r->headers['Location'] ?? '', '/desk/issue/done?loans='), 'then the success screen');
+    $done = T::req('GET', $r->headers['Location']);
+    T::ok(str_contains($done->body, '2 books issued') && str_contains($done->body, 'data-print') && str_contains($done->body, 'class="d-receipt"'), 'success with Print receipt');
+    T::ok(str_contains($done->body, 'Wrong book? Undo'), 'and Undo for a moment');
+    T::ok(str_contains($done->body, 'Ponniyin Selvan') && str_contains($done->body, 'Sivagamiyin Sabatham'), 'the receipt lists the books');
+
+    // Undo puts them back.
+    $loans = substr($r->headers['Location'], strlen('/desk/issue/done?loans='));
+    $u = T::req('POST', '/desk/issue/undo', ['loans' => urldecode($loans)]);
+    T::ok(str_contains($u->body, 'Issue undone'), 'Undo says so');
+    T::eq(0, (int) T::db()->value('SELECT COUNT(*) FROM loans'), 'and the loans are gone');
+};
+
+$tests['desk issue stops with a clear reason'] = function () {
+    $id = desk_library();
+    $lib = T::boot()->lib();
+    T::boot()->settings()->set('books_per_member', '1');
+
+    $r = T::req('GET', '/desk/issue/books?member=' . $id['asha'] . '&books=' . $id['b1'] . '&q=1002');
+    T::ok($r->status === 422 && str_contains($r->body, 'can take only 1 more'), 'no more than the member may take');
+
+    $lib->lend($id['bala'], $id['b3'], date('Y-m-d', strtotime('+7 days')), 1);
+    $r = T::req('GET', '/desk/issue/books?member=' . $id['asha'] . '&q=1003');
+    T::ok($r->status === 422 && str_contains($r->body, 'already issued to Bala Murugan'), 'a book that is out');
+
+    $r = T::req('GET', '/desk/issue/books?member=' . $id['bala']);
+    T::eq(422, $r->status, 'a member at their limit');
+    T::ok(str_contains($r->body, 'Cannot issue') && str_contains($r->body, 'the most allowed') && str_contains($r->body, 'Try again'), 'error screen with the reason and Try again');
+
+    T::db()->run('UPDATE members SET valid_till = ? WHERE id = ?', ['2020-01-05', $id['asha']]);
+    T::req('POST', '/desk/lang', ['lang' => 'ta']);
+    $r = T::req('GET', '/desk/issue/books?member=' . $id['asha']);
+    T::ok(str_contains($r->body, 'காலாவதியானது') && str_contains($r->body, 'வழங்க முடியாது'), 'the reason in Tamil too');
+
+    // Something changed between the confirm screen and the press: nothing is half saved.
+    T::req('POST', '/desk/lang', ['lang' => 'en']);
+    T::db()->run('UPDATE members SET valid_till = ? WHERE id = ?', [date('Y-m-d', strtotime('+1 year')), $id['asha']]);
+    T::boot()->settings()->set('books_per_member', '3');
+    $r = T::req('POST', '/desk/issue', ['member' => $id['asha'], 'books' => $id['b1'] . ',' . $id['b3']]);
+    T::eq(422, $r->status, 'one of the books went out meanwhile');
+    T::eq(0, (int) T::db()->value('SELECT COUNT(*) FROM loans WHERE member_id = ?', [$id['asha']]), 'so neither book is lent');
+
+    T::eq(404, T::req('GET', '/desk/issue/books?member=999')->status, 'unknown member');
+    T::ok(str_contains(T::req('GET', '/desk/issue/books?member=999')->body, 'class="d-result is-error"'), 'on the desk error screen');
+};
+
+$tests['desk return: scan, see who has it and if it is late, confirm'] = function () {
+    $id = desk_library();
+    $lib = T::boot()->lib();
+    $loan = $lib->lend($id['asha'], $id['b1'], date('Y-m-d', strtotime('+3 days')), 1);
+    T::db()->run('UPDATE loans SET due_on = ? WHERE id = ?', [date('Y-m-d', strtotime('-3 days')), $loan]);
+
+    $r = T::req('GET', '/desk/return');
+    T::ok(str_contains($r->body, 'Scan book') && str_contains($r->body, 'Step 1 of 2'), 'asks for the book');
+    $r = T::req('GET', '/desk/return?q=1001');
+    T::eq('/desk/return/confirm?book=' . $id['b1'], $r->headers['Location'] ?? '', 'the barcode finds the loan');
+    $r = T::req('GET', '/desk/return?q=Ponniyin');
+    T::eq('/desk/return/confirm?book=' . $id['b1'], $r->headers['Location'] ?? '', 'so does the title');
+
+    $r = T::req('GET', '/desk/return?q=1002');
+    T::ok($r->status === 422 && str_contains($r->body, 'not issued'), 'a book on the shelf cannot be returned');
+
+    $r = T::req('GET', '/desk/return/confirm?book=' . $id['b1']);
+    T::ok(str_contains($r->body, 'Asha Kumar') && str_contains($r->body, '3 days late') && str_contains($r->body, 'data-lateness="late"'), 'borrower and lateness');
+    T::ok(str_contains($r->body, 'Confirm return'), 'confirm button');
+    T::eq(null, T::db()->value('SELECT returned_at FROM loans WHERE id = ?', [$loan]), 'not saved yet');
+
+    $r = T::req('POST', '/desk/return', ['loan' => $loan]);
+    T::eq('/desk/return/done?loan=' . $loan, $r->headers['Location'] ?? '', 'saved, then success');
+    T::ok(T::db()->value('SELECT returned_at FROM loans WHERE id = ?', [$loan]) !== null, 'the book is back');
+    $done = T::req('GET', '/desk/return/done?loan=' . $loan)->body;
+    T::ok(str_contains($done, 'Book returned') && str_contains($done, 'Put it back on shelf T-2.') && str_contains($done, '3 days late'), 'where it goes and that it was late');
+
+    $again = T::req('POST', '/desk/return', ['loan' => $loan]);
+    T::ok($again->status === 422 && str_contains($again->body, 'already back'), 'returning twice is refused');
+
+    // A book someone is waiting for stays at the desk.
+    $loan2 = $lib->lend($id['asha'], $id['b2'], date('Y-m-d', strtotime('+7 days')), 1);
+    $lib->placeHold($id['bala'], $id['b2']);
+    T::req('POST', '/desk/return', ['loan' => $loan2]);
+    $done = T::req('GET', '/desk/return/done?loan=' . $loan2)->body;
+    T::ok(str_contains($done, 'Keep this book at the desk for Bala Murugan') && str_contains($done, 'data-kept'), 'keep it for the person waiting');
+
+    $loan3 = $lib->lend($id['bala'], $id['b3'], date('Y-m-d', strtotime('+7 days')), 1);
+    T::ok(str_contains(T::req('GET', '/desk/return/confirm?book=' . $id['b3'])->body, 'data-lateness="ok"'), 'on time shows as on time');
+};
+
+$tests['desk find: search, shelf and AVAILABLE or ISSUED'] = function () {
+    $id = desk_library();
+    T::boot()->lib()->lend($id['asha'], $id['b1'], date('Y-m-d', strtotime('+7 days')), 1);
+    $r = T::req('GET', '/desk/find');
+    T::ok(str_contains($r->body, 'data-voice="#q"') && str_contains($r->body, 'Book title or author'), 'big search with a voice button');
+    $r = T::req('GET', '/desk/find?q=Kalki');
+    T::ok(str_contains($r->body, 'Ponniyin Selvan') && str_contains($r->body, 'Sivagamiyin Sabatham'), 'finds both books');
+    T::ok(str_contains($r->body, 'ISSUED') && str_contains($r->body, 'AVAILABLE') && str_contains($r->body, 'Shelf T-3'), 'status and shelf');
+    T::eq('/desk/find/' . $id['b3'], T::req('GET', '/desk/find?q=1003')->headers['Location'] ?? '', 'a barcode opens the book');
+    $r = T::req('GET', '/desk/find/' . $id['b1']);
+    T::ok(str_contains($r->body, 'data-state="issued"') && str_contains($r->body, 'Return this book'), 'an issued book offers Return');
+    $r = T::req('GET', '/desk/find/' . $id['b3']);
+    T::ok(str_contains($r->body, 'data-state="free"') && str_contains($r->body, 'No shelf set') && str_contains($r->body, '/desk/issue?books=' . $id['b3']), 'a free book offers Issue');
+    $r = T::req('GET', '/desk/find?q=zzzz');
+    T::ok(str_contains($r->body, 'No book found'), 'nothing found says so');
+
+    foreach (range(1, 6) as $n) {
+        T::boot()->lib()->saveBook(['title' => "Kalki Stories $n", 'author' => 'Kalki']);
+    }
+    $r = T::req('GET', '/desk/find?q=Kalki');
+    T::eq(4, substr_count($r->body, 'class="d-result-card"'), 'four results at a time');
+    T::ok(str_contains($r->body, 'page=2'), 'and Show more');
+
+    // Issue from the book: the book waits until the member is picked.
+    $r = T::req('GET', '/desk/issue?books=' . $id['b3'] . '&q=' . card_of($id['bala']));
+    T::eq('/desk/issue/books?member=' . $id['bala'] . '&books=' . $id['b3'], $r->headers['Location'] ?? '', 'the book comes along');
+};
+
+$tests['desk members: search, add and a simple profile'] = function () {
+    $id = desk_library();
+    T::boot()->lib()->lend($id['asha'], $id['b1'], date('Y-m-d', strtotime('+7 days')), 1);
+    $r = T::req('GET', '/desk/members');
+    T::ok(str_contains($r->body, 'Search member') && str_contains($r->body, 'Add new member'), 'two big choices');
+    T::eq('/desk/members/' . $id['asha'], T::req('GET', '/desk/members/search?q=' . card_of($id['asha']))->headers['Location'] ?? '', 'card number opens the profile');
+    $r = T::req('GET', '/desk/members/search?q=900000010');
+    T::ok(str_contains($r->body, 'Asha Kumar') && str_contains($r->body, 'Bala Murugan'), 'phone digits list both');
+
+    $p = T::req('GET', '/desk/members/' . $id['asha'])->body;
+    T::ok(str_contains($p, 'Borrowed books') && str_contains($p, 'Ponniyin Selvan') && str_contains($p, 'data-borrow="yes"'), 'profile with borrowed books');
+    T::ok(str_contains($p, '/desk/return/confirm?book=' . $id['b1']), 'each book can be returned from here');
+
+    $bad = T::req('POST', '/desk/members', ['name' => '', 'phone' => '']);
+    T::ok($bad->status === 422 && str_contains($bad->body, 'full name'), 'name is needed');
+    $r = T::req('POST', '/desk/members', ['name' => 'Chitra Devi', 'phone' => '9000000103']);
+    $newId = (int) T::db()->value("SELECT id FROM members WHERE name = 'Chitra Devi'");
+    T::eq('/desk/members/' . $newId . '/added', $r->headers['Location'] ?? '', 'saved');
+    $added = T::req('GET', '/desk/members/' . $newId . '/added')->body;
+    T::ok(str_contains($added, 'Member added') && str_contains($added, 'data-card') && str_contains($added, card_of($newId)), 'the new card number, big');
+    T::ok(str_contains($added, '/desk/issue/books?member=' . $newId), 'and Issue a book next');
+};
+
+$tests['every desk screen renders, with big buttons and no tiny controls'] = function () {
+    $id = desk_library();
+    $lib = T::boot()->lib();
+    $loan = $lib->lend($id['asha'], $id['b1'], date('Y-m-d', strtotime('+7 days')), 1);
+    $pages = ['/', '/desk/help', '/desk/issue', '/desk/issue/books?member=' . $id['bala'], '/desk/issue/confirm?member=' . $id['bala'] . '&books=' . $id['b2'],
+        '/desk/issue/done?loans=' . $loan, '/desk/return', '/desk/return/confirm?book=' . $id['b1'], '/desk/find', '/desk/find?q=a', '/desk/find/' . $id['b1'],
+        '/desk/members', '/desk/members/search', '/desk/members/new', '/desk/members/' . $id['asha'], '/desk/members/' . $id['asha'] . '/added'];
+    foreach (['en', 'ta'] as $lang) {
+        T::req('POST', '/desk/lang', ['lang' => $lang]);
+        foreach ($pages as $p) {
+            $r = T::req('GET', $p);
+            T::ok($r->status === 200 && str_contains($r->body, '</html>') && !str_contains($r->body, 'Warning') && !str_contains($r->body, 'Notice'), "$p renders ($lang)");
+            T::ok($p === '/' || str_contains($r->body, 'class="d-nav'), "$p has the Back and Home bar ($lang)");
+            T::ok(!str_contains($r->body, 'style="'), "$p has no inline styles (the page security rules allow none) ($lang)");
+        }
+    }
+    $css = (string) file_get_contents(APP_ROOT . '/public/assets/desk.css');
+    T::ok(str_contains($css, 'min-height: 4.5rem') && str_contains($css, '.d-navbtn'), 'buttons are at least 72px tall');
+    T::ok(str_contains($css, 'font-size: 1.5rem') && str_contains($css, '.d-tile-label { font-size: 1.625rem'), 'button words 24 to 26px');
+    T::ok(str_contains($css, '@media print') && str_contains($css, '.d-receipt { display: block'), 'only the receipt prints');
+    $js = (string) file_get_contents(APP_ROOT . '/public/assets/desk.js');
+    T::ok(str_contains($js, 'BarcodeDetector') && str_contains($js, 'SpeechRecognition') && str_contains($js, "'ta-IN'"), 'camera scanning and voice search in Tamil or English');
+    $sw = (string) file_get_contents(APP_ROOT . '/public/sw.js');
+    T::ok(str_contains($sw, "'assets/desk.css', 'assets/desk.js'"), 'the desk works offline-first like the rest');
+    $index = (string) file_get_contents(APP_ROOT . '/public/index.php');
+    T::ok(str_contains($index, 'microphone=(self)'), 'the page may use the microphone for voice search');
+
+    // Members never reach the desk.
+    T::req('POST', '/logout');
+    T::eq(303, T::req('GET', '/desk/issue')->status, 'signed out goes to sign in');
 };
 
 // ---------------------------------------------------------------- run

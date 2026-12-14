@@ -182,6 +182,14 @@ function icon(string $name, int $size = 22, string $extra = ''): string
         'bookmark' => '<path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>',
         'key' => '<circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3 21 2M16 7l3 3M19 4l2 2"/>',
         'user-plus' => '<circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6"/><path d="M19 8v6M16 11h6"/>',
+        'book-out' => '<path d="M4 19.5V5a2 2 0 0 1 2-2h9v18H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M15 12h7M19 9l3 3-3 3"/>',
+        'book-in' => '<path d="M4 19.5V5a2 2 0 0 1 2-2h9v18H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M22 12h-7M18 9l-3 3 3 3"/>',
+        'mic' => '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8"/>',
+        'printer' => '<path d="M6 9V2h12v7"/><rect x="2" y="9" width="20" height="9" rx="2"/><path d="M6 14h12v8H6z"/>',
+        'help' => '<circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
+        'undo' => '<path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-15-6.7L3 13"/>',
+        'alert' => '<circle cx="12" cy="12" r="10"/><path d="M12 7v6M12 17h.01"/>',
+        'globe' => '<circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/>',
     ];
     $p = $paths[$name] ?? '';
     return '<svg class="icon ' . e($extra) . '" width="' . $size . '" height="' . $size . '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' . $p . '</svg>';
@@ -191,4 +199,10 @@ function icon(string $name, int $size = 22, string $extra = ''): string
 function partial(string $template, array $vars = []): string
 {
     return \Library\View::partial($template, $vars);
+}
+
+/** Desk screen words in the member of staff's language (English or Tamil). */
+function tx(string $en, mixed ...$args): string
+{
+    return \Library\Desk::t($en, ...$args);
 }

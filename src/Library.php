@@ -590,22 +590,37 @@ final class Library
      */
     public function cannotBorrow(array $m): ?string
     {
+        return $this->borrowProblem($m)['text'] ?? null;
+    }
+
+    /**
+     * Why this member can't take one more book, as a key the desk screens can put
+     * into Tamil (inactive, blocked, late, expired, full), the English words,
+     * and the number or date in it. Null when they can borrow.
+     *
+     * @return array{key: string, text: string, n: int, date: string}|null
+     */
+    public function borrowProblem(array $m): ?array
+    {
         $blockAfter = max(1, $this->settings->int('block_after_late'));
         if (($m['status'] ?? 'active') === 'inactive') {
-            return 'This member\'s account is deactivated. Reactivate it on their profile first.';
+            return ['key' => 'inactive', 'text' => 'This member\'s account is deactivated. Reactivate it on their profile first.', 'n' => 0, 'date' => ''];
         }
         if ((int) $m['blocked'] === 1) {
-            return 'This member is blocked. Unblock them on their profile first.';
+            return ['key' => 'blocked', 'text' => 'This member is blocked. Unblock them on their profile first.', 'n' => 0, 'date' => ''];
         }
         if ((int) $m['late_loans'] >= $blockAfter) {
-            return 'This member has ' . plural((int) $m['late_loans'], 'late book') . '. Ask them to return a book first.';
+            $n = (int) $m['late_loans'];
+            return ['key' => 'late', 'text' => 'This member has ' . plural($n, 'late book') . '. Ask them to return a book first.', 'n' => $n, 'date' => ''];
         }
         if ((string) $m['valid_till'] < today()) {
-            return 'This member\'s card ran out on ' . nice_date((string) $m['valid_till']) . '. Renew the card first.';
+            $d = (string) $m['valid_till'];
+            return ['key' => 'expired', 'text' => 'This member\'s card ran out on ' . nice_date($d) . '. Renew the card first.', 'n' => 0, 'date' => $d];
         }
         $limit = max(1, $this->settings->int('books_per_member'));
         if ((int) $m['open_loans'] >= $limit) {
-            return 'This member already has ' . plural((int) $m['open_loans'], 'book') . ', the most allowed. Ask them to return a book first.';
+            $n = (int) $m['open_loans'];
+            return ['key' => 'full', 'text' => 'This member already has ' . plural($n, 'book') . ', the most allowed. Ask them to return a book first.', 'n' => $n, 'date' => ''];
         }
         return null;
     }
