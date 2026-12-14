@@ -734,14 +734,50 @@ final class Library
     public function lateLoans(int $limit = 50): array
     {
         return $this->db->all(
-            'SELECT l.*, b.title, b.author, m.name AS member_name, m.phone AS member_phone
+            'SELECT l.*, b.title, b.author, b.cover, m.name AS member_name, m.phone AS member_phone
              FROM loans l JOIN books b ON b.id = l.book_id JOIN members m ON m.id = l.member_id
              WHERE l.returned_at IS NULL AND l.due_on < ? ORDER BY l.due_on ASC LIMIT ' . max(1, $limit),
             [today()]
         );
     }
 
-    /** @return array{shelf: int, lent: int, late: int, members: int, books: int, joined_this_week: int, renew_requests: int, kept: int} */
+    /** Books due back today and not returned yet, for the staff home screen. */
+    public function dueTodayLoans(int $limit = 50): array
+    {
+        return $this->db->all(
+            'SELECT l.*, b.title, b.author, b.cover, m.name AS member_name, m.phone AS member_phone
+             FROM loans l JOIN books b ON b.id = l.book_id JOIN members m ON m.id = l.member_id
+             WHERE l.returned_at IS NULL AND l.due_on = ? ORDER BY m.name, b.title LIMIT ' . max(1, $limit),
+            [today()]
+        );
+    }
+
+    /**
+     * How a loan stands against its due date, for the member's book cards:
+     * the words ("Due in 3 days", "Due today", "2 days late"), a tone for the
+     * colour (ok, soon, today, late) and how much of the loan time has gone (0 to 100).
+     *
+     * @return array{tone: string, label: string, days: int, progress: int}
+     */
+    public static function dueCountdown(string $dueOn, string $lentAt, ?string $today = null): array
+    {
+        $today ??= today();
+        $left = days_between($today, $dueOn);
+        $lent = substr($lentAt, 0, 10);
+        $total = max(1, days_between($lent, $dueOn));
+        $gone = max(0, min($total, days_between($lent, $today)));
+        $progress = $left < 0 ? 100 : (int) round(100 * $gone / $total);
+        [$tone, $label] = match (true) {
+            $left < 0 => ['late', plural(-$left, 'day') . ' late'],
+            $left === 0 => ['today', 'Due today'],
+            $left === 1 => ['soon', 'Due tomorrow'],
+            $left <= 3 => ['soon', 'Due in ' . $left . ' days'],
+            default => ['ok', 'Due in ' . plural($left, 'day')],
+        };
+        return ['tone' => $tone, 'label' => $label, 'days' => $left, 'progress' => max(0, min(100, $progress))];
+    }
+
+    /** @return array{shelf: int, lent: int, late: int, due_today: int, members: int, books: int, joined_this_week: int, renew_requests: int, kept: int} */
     public function stats(): array
     {
         $books = (int) $this->db->value('SELECT COUNT(*) FROM books');
@@ -752,6 +788,7 @@ final class Library
             'shelf' => $books - $open,
             'lent' => $open - $late,
             'late' => $late,
+            'due_today' => (int) $this->db->value('SELECT COUNT(*) FROM loans WHERE returned_at IS NULL AND due_on = ?', [today()]),
             'members' => (int) $this->db->value("SELECT COUNT(*) FROM members WHERE status = 'active'"),
             'renew_requests' => (int) $this->db->value("SELECT COUNT(*) FROM members WHERE renew_requested_at IS NOT NULL AND status = 'active'"),
             'kept' => (int) $this->db->value("SELECT COUNT(*) FROM holds h WHERE h.status = 'ready' AND NOT EXISTS (SELECT 1 FROM loans l WHERE l.book_id = h.book_id AND l.returned_at IS NULL)"),

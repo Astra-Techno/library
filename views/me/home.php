@@ -10,7 +10,7 @@ $cardDays = days_between(today(), (string) $m['valid_till']);
 <div class="head head-home">
   <div class="head-row">
     <div class="head-text">
-      <p class="eyebrow"><?= e($settings->get('library_name')) ?></p>
+      <p class="eyebrow eyebrow-brand"><?php if ($brand->hasLogo()): ?><?= partial('partials/logo', ['size' => 24]) ?><?php endif; ?><?= e($settings->get('library_name')) ?></p>
       <h1><?= e(greeting()) ?>, <?= e(explode(' ', trim((string) $m['name']))[0]) ?></h1>
     </div>
     <?= partial('me/_bell', ['unread' => $unread]) ?>
@@ -69,24 +69,26 @@ $cardDays = days_between(today(), (string) $m['valid_till']);
     <a class="btn btn-secondary" href="<?= e(url('/me/books')) ?>"><?= icon('search', 20) ?>Find a book</a>
   </div>
   <?php else: ?>
-  <ul class="list">
-    <?php foreach ($current as $l): $late = days_between((string) $l['due_on'], today()); $left = -$late; ?>
-    <li class="loan">
-      <a class="row" href="<?= e(url('/me/books/' . $l['book_id'])) ?>">
-        <?= partial('partials/cover', ['book' => ['id' => $l['book_id'], 'title' => $l['title'], 'cover' => $l['cover']]]) ?>
-        <span class="row-main">
-          <span class="row-title"><?= e($l['title']) ?></span>
-          <span class="row-sub<?= $late > 0 ? ' is-late' : '' ?>"><?php if ($late > 0): ?><?= e(plural($late, 'day')) ?> late · was due <?= e(nice_date((string) $l['due_on'], false)) ?><?php elseif ($left === 0): ?>Due back today<?php else: ?>Due back <?= e(nice_date((string) $l['due_on'])) ?> · <?= e(plural($left, 'day')) ?> left<?php endif; ?></span>
+  <ul class="loan-cards">
+    <?php foreach ($current as $l): $due = \Library\Library::dueCountdown((string) $l['due_on'], (string) $l['lent_at']); ?>
+    <li class="loan-card is-<?= e($due['tone']) ?>">
+      <a class="loan-card-main" href="<?= e(url('/me/books/' . $l['book_id'])) ?>">
+        <?= partial('partials/cover', ['book' => ['id' => $l['book_id'], 'title' => $l['title'], 'cover' => $l['cover']], 'size' => 'lg']) ?>
+        <span class="loan-card-text">
+          <span class="loan-card-title"><?= e($l['title']) ?></span>
+          <?php if (!empty($l['author'])): ?><span class="row-sub"><?= e($l['author']) ?></span><?php endif; ?>
+          <span class="due-pill is-<?= e($due['tone']) ?>"><?= icon($due['tone'] === 'late' ? 'clock' : 'calendar', 16) ?><?= e($due['label']) ?></span>
+          <span class="loan-card-date"><?= $due['days'] < 0 ? 'Was due ' . e(nice_date((string) $l['due_on'])) . '. Please bring it back.' : 'Bring it back by ' . e(nice_date((string) $l['due_on'])) ?></span>
         </span>
-        <span class="chev"><?= icon('chevron-right', 16) ?></span>
       </a>
+      <progress class="due-bar is-<?= e($due['tone']) ?>" max="100" value="<?= (int) $due['progress'] ?>" aria-label="Loan time used: <?= (int) $due['progress'] ?>%"><?= (int) $due['progress'] ?>%</progress>
       <?php if ($l['why_not'] === null): ?>
-      <form class="loan-action" method="post" action="<?= e(url('/me/loans/' . $l['id'] . '/extend')) ?>">
+      <form class="loan-card-action" method="post" action="<?= e(url('/me/loans/' . $l['id'] . '/extend')) ?>">
         <?= csrf_field() ?>
         <button class="btn btn-secondary btn-sm" type="submit"><?= icon('clock', 18) ?>Add 1 week</button>
       </form>
-      <?php elseif ($late <= 0 && $left <= 7): ?>
-      <p class="hint loan-action"><?= e($l['why_not']) ?></p>
+      <?php elseif ($due['days'] >= 0 && $due['days'] <= 7): ?>
+      <p class="hint loan-card-action"><?= e($l['why_not']) ?></p>
       <?php endif; ?>
     </li>
     <?php endforeach; ?>

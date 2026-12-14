@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Library;
 
 use Library\Controllers\AuthController;
+use Library\Controllers\BrandController;
 use Library\Controllers\BookController;
 use Library\Controllers\HomeController;
 use Library\Controllers\JoinController;
@@ -24,6 +25,7 @@ final class App
     private Sms $sms;
     private Covers $covers;
     private Covers $photos;
+    private Brand $brand;
     private Library $lib;
     private Push $push;
     private AppPush $appPush;
@@ -42,6 +44,7 @@ final class App
         $this->sms = new Sms($this->db, (array) ($config['sms'] ?? []));
         $this->covers = new Covers(self::storeDir($config, 'covers_path', 'covers'), $config['cover_download'] ?? null);
         $this->photos = new Covers(self::storeDir($config, 'photos_path', 'photos'), null, 'a photo of a face');
+        $this->brand = new Brand($this->settings, self::storeDir($config, 'brand_path', 'brand'));
         $this->push = new Push($this->db, $this->settings, (array) ($config['push'] ?? []), $config['push_transport'] ?? null);
         $this->appPush = new AppPush($this->db, (array) ($config['app_push'] ?? []), fn (): string => (string) $this->settings->get('site_url'));
         $this->lib = new Library($this->db, $this->settings, $this->sms, $this->covers, $this->photos, $this->push, $this->appPush);
@@ -68,6 +71,8 @@ final class App
     public function covers(): Covers { return $this->covers; }
     /** Members' profile pictures, stored the same way as book covers, in their own folder. */
     public function photos(): Covers { return $this->photos; }
+    /** The library's own colour and logo. */
+    public function brand(): Brand { return $this->brand; }
     public function basePath(): string { return $this->basePath; }
     public function debug(): bool { return (bool) ($this->config['debug'] ?? false); }
 
@@ -104,12 +109,19 @@ final class App
         $set = new SettingsController($this);
         $join = new JoinController($this);
         $mine = new MeController($this);
+        $look = new BrandController($this);
 
         $r->get('/setup', [$auth, 'setupForm']);
         $r->post('/setup', [$auth, 'setup']);
         $r->get('/login', [$auth, 'loginForm']);
         $r->post('/login', [$auth, 'login']);
         $r->post('/logout', [$auth, 'logout']);
+        $r->get('/manifest.webmanifest', [$look, 'manifest']);
+        $r->get('/brand.css', [$look, 'css']);
+        $r->get('/brand/logo', [$look, 'logo']);
+        $r->get('/brand/icon-192.png', [$look, 'icon192']);
+        $r->get('/brand/icon-512.png', [$look, 'icon512']);
+        $r->get('/brand/icon-maskable.png', [$look, 'iconMaskable']);
         $r->get('/join', [$join, 'form']);
         $r->post('/join', [$join, 'store']);
 
@@ -176,6 +188,7 @@ final class App
         $r->post('/settings/rules', [$set, 'saveRules']);
         $r->post('/settings/pin', [$set, 'changePin']);
         $r->post('/settings/signup', [$set, 'saveSignup']);
+        $r->post('/settings/look', [$set, 'saveLook']);
         $r->get('/settings/staff/new', [$set, 'staffCreate']);
         $r->post('/settings/staff', [$set, 'staffStore']);
         $r->get('/settings/staff/{id}/edit', [$set, 'staffEdit']);
@@ -185,6 +198,8 @@ final class App
 
     /** Pages anyone can open without signing in. */
     private const PUBLIC_PATHS = ['/login', '/setup', '/join', '/logout'];
+    /** The library's look: the sign-in page, the setup page and the manifest need these before anyone signs in. */
+    private const LOOK_PATHS = ['/manifest.webmanifest', '/brand.css', '/brand/logo', '/brand/icon-192.png', '/brand/icon-512.png', '/brand/icon-maskable.png'];
 
     /** True for the member's own pages (/me and below). */
     public static function isMemberPath(string $path): bool
@@ -207,10 +222,11 @@ final class App
     private function route(Request $request): Response
     {
         try {
-            if (!$this->settings->isSetUp() && $request->path !== '/setup') {
+            $look = in_array($request->path, self::LOOK_PATHS, true);
+            if (!$this->settings->isSetUp() && $request->path !== '/setup' && !$look) {
                 return Response::redirect(url('/setup'));
             }
-            if ($this->settings->isSetUp() && !in_array($request->path, self::PUBLIC_PATHS, true) && ($stop = $this->gate($request))) {
+            if ($this->settings->isSetUp() && !$look && !in_array($request->path, self::PUBLIC_PATHS, true) && ($stop = $this->gate($request))) {
                 return $stop;
             }
             if ($request->method === 'POST' && !Csrf::check($request)) {

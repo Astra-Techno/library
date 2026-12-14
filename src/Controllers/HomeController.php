@@ -17,6 +17,7 @@ final class HomeController extends Controller
             'nav' => 'home',
             'stats' => $this->lib->stats(),
             'late' => $this->lib->lateLoans(5),
+            'dueToday' => $this->lib->dueTodayLoans(20),
             'fab' => true,
         ]);
     }

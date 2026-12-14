@@ -28,6 +28,10 @@ return [
     // the covers folder. Keep it outside public/.
     // 'photos_path' => __DIR__ . '/storage/photos',
 
+    // The library's logo and the app icons made from it (Settings, Library look).
+    // Without this they go in a "brand" folder next to the covers folder.
+    // 'brand_path' => __DIR__ . '/storage/brand',
+
     'timezone' => 'Asia/Kolkata',
 
     // SMS for due dates, reminders and library cards.

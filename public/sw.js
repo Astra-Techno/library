@@ -2,13 +2,15 @@
    Pages come from the server first (data must be current). The book and member
    lists, and the pages opened from them, are also kept, so with no connection
    the last loaded copy shows, marked as saved earlier. Styles, scripts and
-   icons are cached; any other page shows a friendly offline page.
+   icons are cached, with the app's own fonts and the library's colour and logo;
+   any other page shows a friendly offline page.
    It also shows the library's reminders (web push) and opens the app when one is tapped. */
-const VERSION = 'library-v5';
+const VERSION = 'library-v6';
 const PAGES = 'library-pages';
 const MAX_PAGES = 60;
 const SCOPE = self.registration.scope; // ends with '/'
-const SHELL = ['offline.html', 'assets/app.css', 'assets/app.js', 'icons/icon.svg', 'icons/icon-192.png', 'manifest.webmanifest']
+const SHELL = ['offline.html', 'assets/app.css', 'assets/app.js', 'assets/fonts/inter-latin.woff2', 'assets/fonts/space-grotesk-latin.woff2',
+  'icons/icon.svg', 'icons/icon-192.png', 'manifest.webmanifest']
   .map((p) => new URL(p, SCOPE).toString());
 
 // Pages worth keeping for offline use, relative to the app's address.
@@ -91,15 +93,18 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  if (/\/(assets|icons)\//.test(url.pathname) || url.pathname.endsWith('.webmanifest')) {
-    // Cached copy straight away, refreshed in the background.
+  // The library's look (/brand.css, /brand/..., the manifest) is asked for with ?v=..., which changes with the look.
+  const look = /\/brand(\.css$|\/)/.test(url.pathname) || url.pathname.endsWith('.webmanifest');
+  if (/\/(assets|icons)\//.test(url.pathname) || look) {
+    // Cached copy straight away, refreshed in the background. A new look is fetched first, the old one is kept for offline.
     event.respondWith(
       caches.open(VERSION).then(async (cache) => {
-        const hit = await cache.match(req, { ignoreSearch: true });
+        const hit = look ? await cache.match(req) : await cache.match(req, { ignoreSearch: true });
+        const old = hit || (look ? await cache.match(req, { ignoreSearch: true }) : null);
         const fresh = fetch(req).then((res) => {
           if (res.ok) cache.put(req, res.clone());
           return res;
-        }).catch(() => hit);
+        }).catch(() => old);
         return hit || fresh;
       })
     );

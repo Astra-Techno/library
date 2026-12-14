@@ -29,6 +29,7 @@ final class View
             'app' => $app,
             'lib' => $app->lib(),
             'settings' => $app->settings(),
+            'brand' => $app->brand(),
             'me' => $app->auth()->user(),
             'meMember' => $app->auth()->member(),
             'area' => 'staff',

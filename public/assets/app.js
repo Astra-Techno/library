@@ -108,6 +108,7 @@
         else delete document.body.dataset[k];
       });
       $('#shell').replaceWith(newShell);
+      syncLook(doc);
       if (push) pushEntry({ swap: true }, finalUrl);
       else if (finalUrl !== location.href) {
         history.replaceState({ swap: true, idx: here }, '', finalUrl);
@@ -126,6 +127,23 @@
         p.classList.remove('is-skeleton'); p.removeAttribute('aria-busy'); $('.skeleton', p)?.remove();
       }
       p?.classList.remove('is-loading');
+    }
+  }
+
+  // The library's colour, logo icons and manifest live in <head>: bring them up to date after a page swap,
+  // so a change saved in Settings shows straight away.
+  function syncLook(doc) {
+    const css = 'link[rel="stylesheet"][href*="brand.css"]';
+    const fresh = $(css, doc);
+    const now = $(css);
+    if (fresh && !now) document.head.appendChild(fresh.cloneNode());
+    else if (!fresh && now) now.remove();
+    else if (fresh && now && fresh.getAttribute('href') !== now.getAttribute('href')) now.setAttribute('href', fresh.getAttribute('href'));
+    for (const sel of ['link[rel="manifest"]', 'link[rel="icon"]', 'link[rel="apple-touch-icon"]', 'meta[name="theme-color"][media*="light"]']) {
+      const f = $(sel, doc);
+      const n = $(sel);
+      const attr = n && n.tagName === 'META' ? 'content' : 'href';
+      if (f && n && f.getAttribute(attr) !== n.getAttribute(attr)) n.setAttribute(attr, f.getAttribute(attr));
     }
   }
 
@@ -206,6 +224,14 @@
       const small = await job.catch(() => null);
       if (small) data.set(input.name, small.blob, input.name + '.jpg');
     }
+    for (const input of $$('input[type="file"][data-logo]', form)) {
+      const job = logos.get(input);
+      if (!job) continue;
+      const made = await job.catch(() => null);
+      if (!made) continue;
+      data.set(input.name, made.logo, 'logo.png');
+      Object.entries(made.icons).forEach(([key, blob]) => data.set('icon_' + key, blob, 'icon-' + key + '.png'));
+    }
     if (inSheet) {
       // Actions in the sheet: post, close the sheet, refresh the page underneath.
       data.set('back', location.pathname + location.search);
@@ -219,7 +245,7 @@
   });
 
   // Posting an action redirects back to the page we are on: don't add a history entry.
-  const isActionUrl = (u) => /\/(return|extend|undo|remind|renew|block|unblock|toggle|pin|rules|delete|activate|deactivate|find|signup|hold|cancel|photo)$/.test(new URL(u, location.href).pathname) || /\/lend$/.test(new URL(u, location.href).pathname);
+  const isActionUrl = (u) => /\/(return|extend|undo|remind|renew|block|unblock|toggle|pin|rules|delete|activate|deactivate|find|signup|look|hold|cancel|photo)$/.test(new URL(u, location.href).pathname) || /\/lend$/.test(new URL(u, location.href).pathname);
 
   /* ------------------------------------------------------------ JSON actions */
 
@@ -514,6 +540,86 @@
       // The browser can't read this file (for example some HEIC photos): send it as it is and let the server decide.
       photos.delete(input);
     }).finally(() => pick?.classList.remove('is-busy'));
+  });
+
+  /* ------------------------------------------------------------ The library's logo and colour (Settings) */
+
+  // The phone shrinks the logo (keeping a see-through background) and makes the
+  // app icons from it, so the server needs no picture library.
+  const logos = new WeakMap();
+  const LOGO_SIDE = 512;
+  const ICONS = { 192: [192, 0.78], 512: [512, 0.78], maskable: [512, 0.56] };
+  const toPng = (canvas) => new Promise((ok, no) => canvas.toBlob((b) => (b ? ok(b) : no(new Error('no blob'))), 'image/png'));
+
+  async function makeLogo(file) {
+    const img = await loadImage(await readAsDataUrl(file));
+    const w0 = img.naturalWidth; const h0 = img.naturalHeight;
+    const scale = Math.min(1, LOGO_SIDE / Math.max(w0, h0));
+    const logo = document.createElement('canvas');
+    logo.width = Math.max(1, Math.round(w0 * scale)); logo.height = Math.max(1, Math.round(h0 * scale));
+    logo.getContext('2d').drawImage(img, 0, 0, logo.width, logo.height);
+    const icons = {};
+    for (const [key, [size, fill]] of Object.entries(ICONS)) {
+      const c = document.createElement('canvas');
+      c.width = size; c.height = size;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, size, size);
+      const k = (size * fill) / Math.max(w0, h0);
+      const w = Math.round(w0 * k); const h = Math.round(h0 * k);
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(img, Math.round((size - w) / 2), Math.round((size - h) / 2), w, h);
+      icons[key] = await toPng(c);
+    }
+    return { logo: await toPng(logo), icons, preview: logo.toDataURL('image/png') };
+  }
+
+  document.addEventListener('change', (e) => {
+    const input = e.target;
+    if (!(input instanceof HTMLInputElement) || !input.matches('input[type="file"][data-logo]')) return;
+    const file = input.files && input.files[0];
+    const pick = input.closest('.logo-pick');
+    const box = pick ? $('[data-logo-preview]', pick) : null;
+    if (!file) { logos.delete(input); return; }
+    pick?.classList.add('is-busy');
+    const job = makeLogo(file);
+    logos.set(input, job);
+    job.then(({ preview }) => {
+      if (!box) return;
+      const img = document.createElement('img');
+      img.className = 'logo'; img.alt = 'The new logo'; img.src = preview;
+      box.replaceChildren(img);
+      const remove = pick.querySelector('input[name="remove_logo"]');
+      if (remove) remove.checked = false;
+    }).catch(() => {
+      // The browser can't read this file: send it as it is and let the server decide.
+      logos.delete(input);
+    }).finally(() => pick?.classList.remove('is-busy'));
+  });
+
+  // Colour: a ready-made swatch or any colour; the Save button shows it straight away.
+  function previewColor(form, hex) {
+    if (!/^#[0-9a-f]{6}$/i.test(hex)) return;
+    const n = parseInt(hex.slice(1), 16);
+    form.style.setProperty('--primary', hex);
+    form.style.setProperty('--primary-rgb', [(n >> 16) & 255, (n >> 8) & 255, n & 255].join(', '));
+    $$('[data-set-color]', form).forEach((b) => {
+      const on = b.getAttribute('data-set-color').toLowerCase() === hex.toLowerCase();
+      b.classList.toggle('is-on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-set-color]');
+    if (!btn) return;
+    const form = btn.closest('form');
+    const field = form && $('input[name="brand_color"]', form);
+    if (!field) return;
+    field.value = btn.getAttribute('data-set-color').toLowerCase();
+    previewColor(form, field.value);
+  });
+  document.addEventListener('input', (e) => {
+    const field = e.target;
+    if (field instanceof HTMLInputElement && field.name === 'brand_color' && field.form) previewColor(field.form, field.value);
   });
 
   /* ------------------------------------------------------------ Copy a link */
