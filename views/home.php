@@ -4,7 +4,7 @@
 <div class="head head-home">
   <div class="head-row">
     <div class="head-text">
-      <p class="eyebrow"><span class="only-phone"><?= e($settings->get('library_name')) ?></span><span class="only-wide"><?= e(long_date(today())) ?></span></p>
+      <p class="eyebrow"><span class="only-phone eyebrow-brand"><?php if ($brand->hasLogo()): ?><?= partial('partials/logo', ['size' => 24]) ?><?php endif; ?><?= e($settings->get('library_name')) ?></span><span class="only-wide"><?= e(long_date(today())) ?></span></p>
       <h1><span class="only-phone"><?= e(greeting()) ?></span><span class="only-wide">What would you like to do?</span></h1>
     </div>
     <a class="icon-btn" href="<?= e(url('/late')) ?>" aria-label="Late returns<?= $stats['late'] ? ': ' . (int) $stats['late'] : '' ?>">
@@ -81,6 +81,7 @@
 </a>
 <?php endif; ?>
 
+<div class="day-grid">
 <section class="section">
   <div class="section-head">
     <h2>Late returns</h2>
@@ -93,7 +94,7 @@
     <?php foreach ($late as $l): $days = days_between((string) $l['due_on'], today()); ?>
     <li>
       <a class="row" href="<?= e(url('/books/' . $l['book_id'])) ?>" data-sheet>
-        <span class="avatar tone-<?= e(avatar_tone((string) $l['member_name'])) ?>" aria-hidden="true"><?= e(initials((string) $l['member_name'])) ?></span>
+        <?= partial('partials/cover', ['book' => ['id' => $l['book_id'], 'title' => $l['title'], 'cover' => $l['cover']]]) ?>
         <span class="row-main">
           <span class="row-title"><?= e($l['title']) ?></span>
           <span class="row-sub"><?= e($l['member_name']) ?></span>
@@ -106,6 +107,32 @@
   </ul>
   <?php endif; ?>
 </section>
+
+<section class="section" aria-labelledby="due-today">
+  <div class="section-head">
+    <h2 id="due-today">Due today</h2>
+    <?php if ($stats['due_today'] > 0): ?><span class="count-pill"><?= (int) $stats['due_today'] ?></span><?php endif; ?>
+  </div>
+  <?php if (!$dueToday): ?>
+    <div class="empty"><?= icon('calendar', 28) ?><p>No books are due back today.</p></div>
+  <?php else: ?>
+  <ul class="strip" data-due-today>
+    <?php foreach ($dueToday as $l): ?>
+    <li class="strip-item">
+      <a class="strip-card" href="<?= e(url('/books/' . $l['book_id'])) ?>" data-sheet>
+        <?= partial('partials/cover', ['book' => ['id' => $l['book_id'], 'title' => $l['title'], 'cover' => $l['cover']], 'size' => 'lg']) ?>
+        <span class="strip-text">
+          <span class="row-title"><?= e($l['title']) ?></span>
+          <span class="row-sub"><?= e($l['member_name']) ?></span>
+        </span>
+      </a>
+      <a class="strip-wa" href="<?= e(whatsapp_url((string) $l['member_phone'], $lib->whatsAppText($l, (string) $l['member_name']))) ?>" target="_blank" rel="noopener" aria-label="Remind <?= e($l['member_name']) ?> on WhatsApp about &quot;<?= e($l['title']) ?>&quot;"><?= icon('message', 18) ?><span>Remind</span></a>
+    </li>
+    <?php endforeach; ?>
+  </ul>
+  <?php endif; ?>
+</section>
+</div>
 
 <?php if ($stats['books'] === 0): ?>
 <section class="card welcome">

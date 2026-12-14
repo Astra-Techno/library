@@ -94,6 +94,7 @@ $inactive = ($m['status'] ?? 'active') === 'inactive';
       <li class="tool-item">
       <div class="swipe can-swipe">
         <a class="row" href="<?= e(url('/books/' . $l['book_id'])) ?>" data-sheet>
+          <?= partial('partials/cover', ['book' => ['id' => $l['book_id'], 'title' => $l['title'], 'cover' => $l['cover']]]) ?>
           <span class="row-main">
             <span class="row-title"><?= e($l['title']) ?></span>
             <span class="row-sub">Due back <?= e(nice_date((string) $l['due_on'])) ?></span>

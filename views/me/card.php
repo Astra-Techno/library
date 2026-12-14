@@ -13,7 +13,7 @@ $canAsk = $days <= \Library\Library::RENEW_FROM_DAYS && empty($m['renew_requeste
 
 <section class="libcard" aria-label="Library card">
   <div class="libcard-top">
-    <span class="libcard-lib"><?= icon('book', 22) ?><?= e($settings->get('library_name')) ?></span>
+    <span class="libcard-lib"><?= partial('partials/logo', ['size' => 24]) ?><?= e($settings->get('library_name')) ?></span>
     <?= partial('partials/avatar', ['m' => $m, 'own' => true]) ?>
   </div>
   <div class="libcard-name"><?= e($m['name']) ?></div>

@@ -7,7 +7,7 @@ $months = max(1, $settings->int('card_valid_months'));
 $phone = (string) ($old['phone'] ?? '');
 ?>
 <div class="auth">
-  <div class="auth-brand"><?= icon('book', 40) ?><span><?= e($settings->get('library_name')) ?></span></div>
+  <div class="auth-brand"><?= partial('partials/logo', ['size' => 44]) ?><span><?= e($settings->get('library_name')) ?></span></div>
 
   <?php if ($joined): ?>
   <section class="card join-done" aria-live="polite">

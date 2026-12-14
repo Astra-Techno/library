@@ -42,13 +42,13 @@ ini_set('session.use_strict_mode', '1');
 // Cover and profile pictures only need to know who is signed in. Reading the session
 // without holding it lets a list of pictures load side by side instead of one at a time.
 $readOnly = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET'
-    && preg_match('#/(books/\d+/cover|members/\d+/photo|me/photo)$#', (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH));
+    && preg_match('#/(books/\d+/cover|members/\d+/photo|me/photo|brand/[a-z0-9.-]+|brand\.css|manifest\.webmanifest)$#', (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH));
 session_start($readOnly ? ['read_and_close' => true] : []);
 
 header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: DENY');
 header('Referrer-Policy: same-origin');
-header("Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
+header("Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self'; font-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
 header('Permissions-Policy: camera=(self), microphone=(), geolocation=()');
 
 // The app may live in a sub-folder, e.g. https://example.com/library/

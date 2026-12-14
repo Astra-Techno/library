@@ -4,7 +4,7 @@ $as = ($as ?? 'staff') === 'member' ? 'member' : 'staff';
 $isMember = $as === 'member';
 ?>
 <div class="auth">
-  <div class="auth-brand"><?= icon('book', 40) ?><span><?= e($settings->get('library_name')) ?></span></div>
+  <div class="auth-brand"><?= partial('partials/logo', ['size' => 44]) ?><span><?= e($settings->get('library_name')) ?></span></div>
   <nav class="seg seg-links" aria-label="Who is signing in">
     <a href="<?= e(url('/login', ['as' => 'member', 'next' => $isMember && $next !== '' ? $next : null])) ?>" class="<?= $isMember ? 'is-on' : '' ?>"<?= $isMember ? ' aria-current="page"' : '' ?>>I'm a member</a>
     <a href="<?= e(url('/login', ['next' => !$isMember && $next !== '' ? $next : null])) ?>" class="<?= !$isMember ? 'is-on' : '' ?>"<?= !$isMember ? ' aria-current="page"' : '' ?>>Library staff</a>

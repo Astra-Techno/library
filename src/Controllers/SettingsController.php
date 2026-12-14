@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Library\Controllers;
 
 use Library\Auth;
+use Library\Brand;
 use Library\Request;
 use Library\Response;
 use Library\RuleError;
@@ -28,6 +29,47 @@ final class SettingsController extends Controller
         $on = $r->str('allow_signup') === '1';
         $this->app->settings()->set('allow_signup', $on ? '1' : '0');
         return $this->app->done($r, $on ? 'People can join the library online.' : 'Online sign-up is turned off.', url('/settings'));
+    }
+
+    /**
+     * The library's own look: its colour and logo. The phone sends the logo
+     * already shrunk, with the app icons it made from it.
+     */
+    public function saveLook(Request $r): Response
+    {
+        $this->app->requireAdmin();
+        $brand = $this->app->brand();
+        $brand->setColor($r->str('brand_color', Brand::DEFAULT_COLOR));
+        $said = 'The library\'s colour is saved.';
+        if ($r->str('remove_logo') === '1') {
+            $brand->removeLogo();
+            $said = 'The logo is removed. The app shows its standard book icon again.';
+        } elseif (($logo = $r->file('logo')) !== null) {
+            $icons = [];
+            foreach (array_keys(Brand::ICONS) as $key) {
+                if (($f = $r->file('icon_' . $key)) !== null) {
+                    $icons[(string) $key] = $this->uploaded($f, 512 * 1024);
+                }
+            }
+            $brand->saveLogo($this->uploaded($logo, Brand::MAX_LOGO * 4), $icons);
+            $said = $brand->hasIcons()
+                ? 'The new look is saved. Phones show the new app icon the next time the app is added to the home screen.'
+                : 'The new look is saved. The logo shows in the app; the home screen icon stays the standard one.';
+        }
+        return $this->app->done($r, $said, url('/settings'));
+    }
+
+    /** @param array<string, mixed> $file  one entry of $_FILES */
+    private function uploaded(array $file, int $max): string
+    {
+        $tmp = (string) ($file['tmp_name'] ?? '');
+        if ((int) ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || $tmp === '' || (PHP_SAPI !== 'cli' && !is_uploaded_file($tmp))) {
+            throw new RuleError('The logo did not upload. Please try again.');
+        }
+        if ((int) ($file['size'] ?? 0) > $max || filesize($tmp) > $max) {
+            throw new RuleError('This logo is too big. Please choose a smaller picture.');
+        }
+        return (string) file_get_contents($tmp);
     }
 
     /** The full address of a public page (the sign-up page by default), to share or print as a QR code. */

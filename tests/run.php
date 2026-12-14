@@ -44,7 +44,7 @@ final class T
             }
         }
         self::$db = sys_get_temp_dir() . '/library-test-' . getmypid() . '.sqlite';
-        foreach (array_merge(glob(self::covers() . '/*') ?: [], glob(self::photos() . '/*') ?: []) as $f) {
+        foreach (array_merge(glob(self::covers() . '/*') ?: [], glob(self::photos() . '/*') ?: [], glob(self::brandDir() . '/*') ?: []) as $f) {
             @unlink($f);
         }
         self::$session = [];
@@ -68,6 +68,7 @@ final class T
             'db' => ['driver' => 'sqlite', 'path' => self::$db], 'timezone' => 'Asia/Kolkata', 'sms' => ['driver' => 'test'], 'debug' => true,
             'covers_path' => self::covers(),
             'photos_path' => self::photos(),
+            'brand_path' => self::brandDir(),
             'cover_download' => static function (string $url): ?string {
                 self::$asked[] = $url;
                 return self::$online[$url] ?? null;
@@ -90,6 +91,11 @@ final class T
     public static function covers(): string
     {
         return sys_get_temp_dir() . '/library-test-covers-' . getmypid();
+    }
+
+    public static function brandDir(): string
+    {
+        return sys_get_temp_dir() . '/library-test-brand-' . getmypid();
     }
 
     public static function photos(): string
@@ -902,7 +908,7 @@ $tests['members see their loans and add a week online'] = function () {
     $loan = $lib->lend($m, $b, date('Y-m-d', strtotime('+3 days')), null);
     member_sign_in('9840011111', '1234');
     $page = T::req('GET', '/me')->body;
-    T::ok(str_contains($page, 'Ponniyin Selvan') && str_contains($page, '3 days left'), 'current loan with days left');
+    T::ok(str_contains($page, 'Ponniyin Selvan') && str_contains($page, 'Due in 3 days'), 'current loan with a countdown');
     T::ok(str_contains($page, 'Add 1 week'), 'can add a week');
 
     $j = T::json("/me/loans/$loan/extend");
@@ -1557,6 +1563,235 @@ $tests['AppifyWeb24 sends a member\'s reminders to that member only'] = function
     T::ok(str_contains($js, 'updateUserIdentity(id') && str_contains($js, 'clearUserIdentity()'), 'pages tell the app who signed in and out');
 };
 
+/* ---------------------------------------------------- Design refresh: covers, due dates, fonts, the library's look */
+
+/** A see-through PNG logo of the given size, as a phone would pick it. */
+function logo_png(int $w = 600, int $h = 300): array
+{
+    $img = imagecreatetruecolor($w, $h);
+    imagesavealpha($img, true);
+    imagealphablending($img, false);
+    imagefill($img, 0, 0, (int) imagecolorallocatealpha($img, 0, 0, 0, 127));
+    imagefilledrectangle($img, (int) ($w / 4), (int) ($h / 4), (int) ($w * 3 / 4), (int) ($h * 3 / 4), (int) imagecolorallocate($img, 157, 23, 77));
+    $tmp = tempnam(sys_get_temp_dir(), 'logo');
+    imagepng($img, $tmp);
+    return ['name' => 'logo.png', 'type' => 'image/png', 'tmp_name' => $tmp, 'error' => UPLOAD_ERR_OK, 'size' => filesize($tmp)];
+}
+
+/** A square PNG icon, as the phone makes it from the logo. */
+function icon_png(int $size): array
+{
+    $img = imagecreatetruecolor($size, $size);
+    imagefill($img, 0, 0, (int) imagecolorallocate($img, 255, 255, 255));
+    $tmp = tempnam(sys_get_temp_dir(), 'icon');
+    imagepng($img, $tmp);
+    return ['name' => "icon-$size.png", 'type' => 'image/png', 'tmp_name' => $tmp, 'error' => UPLOAD_ERR_OK, 'size' => filesize($tmp)];
+}
+
+$tests['late lists and member pages show book covers'] = function () {
+    setup_library();
+    $lib = T::lib();
+    $m = $lib->saveMember(['name' => 'Ravi Shankar', 'phone' => '9840022222']);
+    T::upload('/books', ['title' => 'Sivagamiyin Sabatham'], ['cover' => T::photo(600, 800)]);
+    $b = (int) T::db()->value('SELECT id FROM books');
+    $loan = $lib->lend($m, $b, date('Y-m-d', strtotime('+7 days')), null);
+    T::db()->run('UPDATE loans SET due_on = ? WHERE id = ?', [date('Y-m-d', strtotime('-3 days')), $loan]);
+    $cover = 'src="/books/' . $b . '/cover?v=';
+    T::ok(str_contains(T::req('GET', '/')->body, $cover), 'the late list on Home shows the cover');
+    $late = T::req('GET', '/late')->body;
+    T::ok(str_contains($late, $cover) && str_contains($late, 'Ravi Shankar'), 'the late page shows the cover and who has it');
+    T::ok(str_contains(T::req('GET', "/members/$m")->body, $cover), 'the member\'s page shows covers of their books');
+};
+
+$tests['staff home shows the books due back today'] = function () {
+    setup_library();
+    $lib = T::lib();
+    $m = $lib->saveMember(['name' => 'Kavya Raman', 'phone' => '9840033333']);
+    $b = $lib->saveBook(['title' => 'Kurinji Malar']);
+    $b2 = $lib->saveBook(['title' => 'Not today']);
+    $page = T::req('GET', '/')->body;
+    T::ok(str_contains($page, 'Due today') && str_contains($page, 'No books are due back today.'), 'an empty day says so');
+    $lib->lend($m, $b, today(), null);
+    $lib->lend($m, $b2, date('Y-m-d', strtotime('+5 days')), null);
+    T::eq(1, $lib->stats()['due_today'], 'one book due today');
+    $due = $lib->dueTodayLoans();
+    T::eq(1, count($due), 'only today\'s book is listed');
+    T::eq('Kurinji Malar', $due[0]['title'], 'today\'s book');
+    $page = T::req('GET', '/')->body;
+    T::ok(str_contains($page, 'data-due-today') && str_contains($page, 'Kurinji Malar'), 'Home shows today\'s book in the Due today strip');
+    T::ok(!str_contains($page, '>Not today<'), 'books due later are not in the strip');
+    T::ok(str_contains($page, 'class="day-grid"'), 'Due today sits beside Late returns');
+    T::ok(str_contains($page, 'https://wa.me/919840033333?text='), 'a WhatsApp reminder is one tap away');
+    T::ok(str_contains($page, 'class="count-pill">1<'), 'the count shows');
+};
+
+$tests['members see each book as a card with a countdown'] = function () {
+    $t = '2026-12-14';
+    $c = \Library\Library::dueCountdown('2026-12-21', '2026-12-07 10:00:00', $t);
+    T::eq(['ok', 'Due in 7 days', 7, 50], [$c['tone'], $c['label'], $c['days'], $c['progress']], 'a week left, half the loan used');
+    $c = \Library\Library::dueCountdown('2026-12-17', '2026-12-03 10:00:00', $t);
+    T::eq(['soon', 'Due in 3 days'], [$c['tone'], $c['label']], 'three days left is soon');
+    T::eq('Due tomorrow', \Library\Library::dueCountdown('2026-12-15', '2026-12-01', $t)['label'], 'tomorrow');
+    $c = \Library\Library::dueCountdown('2026-12-14', '2026-11-30', $t);
+    T::eq(['today', 'Due today', 100], [$c['tone'], $c['label'], $c['progress']], 'today');
+    $c = \Library\Library::dueCountdown('2026-12-12', '2026-11-28', $t);
+    T::eq(['late', '2 days late', -2, 100], [$c['tone'], $c['label'], $c['days'], $c['progress']], 'late');
+    T::eq(0, \Library\Library::dueCountdown('2026-12-28', '2026-12-14 09:00:00', $t)['progress'], 'lent today: nothing used yet');
+
+    [$m, $b] = member_library();
+    $lib = T::lib();
+    $b2 = $lib->saveBook(['title' => 'Kadal Pura', 'author' => 'Sandilyan']);
+    $lib->lend($m, $b, date('Y-m-d', strtotime('+2 days')), null);
+    $loan = $lib->lend($m, $b2, date('Y-m-d', strtotime('+7 days')), null);
+    T::db()->run('UPDATE loans SET due_on = ? WHERE id = ?', [date('Y-m-d', strtotime('-1 day')), $loan]);
+    member_sign_in('9840011111', '1234');
+    $page = T::req('GET', '/me')->body;
+    T::ok(str_contains($page, 'class="loan-cards"'), 'books show as cards');
+    T::ok(str_contains($page, 'loan-card is-soon') && str_contains($page, 'Due in 2 days'), 'a book due soon is amber with a countdown');
+    T::ok(str_contains($page, 'loan-card is-late') && str_contains($page, '1 day late'), 'a late book is marked late');
+    T::ok(str_contains($page, '<progress class="due-bar'), 'each card shows how much of the loan time has gone');
+    T::ok(str_contains($page, 'Sandilyan'), 'the card shows the author');
+};
+
+$tests['fonts come with the app, with Tamil ready'] = function () {
+    setup_library();
+    $page = T::req('GET', '/')->body;
+    T::ok(!str_contains($page, 'fonts.googleapis.com') && !str_contains($page, 'fonts.gstatic.com'), 'no Google Fonts call');
+    T::ok(str_contains($page, 'href="/assets/fonts/inter-latin.woff2" as="font"'), 'the main font is preloaded');
+    $css = (string) file_get_contents(APP_ROOT . '/public/assets/app.css');
+    foreach (['inter-latin', 'inter-latin-ext', 'space-grotesk-latin', 'noto-sans-tamil'] as $f) {
+        $file = APP_ROOT . "/public/assets/fonts/$f.woff2";
+        T::ok(is_file($file) && str_starts_with((string) file_get_contents($file, false, null, 0, 4), 'wOF2'), "$f.woff2 is in the app");
+        T::ok(str_contains($css, "url(fonts/$f.woff2)"), "$f is used by the styles");
+    }
+    T::ok(str_contains($css, 'unicode-range: U+0964-0965, U+0B82-0BFA'), 'the Tamil font loads only for Tamil letters');
+    T::ok(str_contains($css, '--font: Inter, "Noto Sans Tamil"'), 'Tamil text uses Noto Sans Tamil');
+    $index = (string) file_get_contents(APP_ROOT . '/public/index.php');
+    T::ok(!str_contains($index, 'googleapis') && !str_contains($index, 'gstatic') && str_contains($index, "font-src 'self'"), 'the security policy allows only the app\'s own fonts');
+    $sw = (string) file_get_contents(APP_ROOT . '/public/sw.js');
+    T::ok(str_contains($sw, "'assets/fonts/inter-latin.woff2'"), 'the fonts are kept for offline use');
+    foreach (['Inter', 'SpaceGrotesk', 'NotoSansTamil'] as $f) {
+        T::ok(str_contains((string) @file_get_contents(APP_ROOT . "/public/assets/fonts/OFL-$f.txt"), 'SIL Open Font License'), "$f licence is included");
+    }
+};
+
+$tests['the library picks its own colour'] = function () {
+    T::eq('#AABBCC', \Library\Brand::normalize('#abc'), 'short colours');
+    T::eq('#1D4F91', \Library\Brand::normalize('1d4f91'), 'without #');
+    T::eq(null, \Library\Brand::normalize('red; }'), 'nothing else');
+    foreach (['#0F6E64', '#FFEB3B', '#9D174D', '#000000', '#FFFFFF', '#3CC2B0'] as $hex) {
+        $p = \Library\Brand::palette($hex);
+        T::ok(\Library\Brand::contrast($p['light']['--primary'], '#FFFFFF') >= 4.5, "$hex: buttons and links are readable in light mode");
+        T::ok(\Library\Brand::contrast($p['light']['--primary-ink'], $p['light']['--primary-soft']) >= 4.5, "$hex: text on the soft colour is readable");
+        T::ok(\Library\Brand::contrast($p['dark']['--primary'], '#1A1F23') >= 6, "$hex: readable in dark mode");
+        T::ok(\Library\Brand::contrast($p['dark']['--on-primary'], $p['dark']['--primary']) >= 4.5, "$hex: text on dark-mode buttons is readable");
+    }
+    T::eq('#0F6E64', \Library\Brand::palette('#0F6E64')['light']['--primary'], 'the standard teal stays as it is');
+
+    setup_library();
+    $page = T::req('GET', '/')->body;
+    T::ok(!str_contains($page, 'brand.css'), 'the standard look needs no extra stylesheet');
+    T::ok(str_contains($page, '<meta name="theme-color" content="#0F6E64" media="(prefers-color-scheme: light)">'), 'standard status bar colour');
+    T::ok(str_contains(T::req('GET', '/settings')->body, 'data-set-color="#9D174D"'), 'the admin sees ready-made colours');
+
+    T::req('POST', '/settings/look', ['brand_color' => '#9d174d']);
+    T::eq('#9D174D', T::boot()->settings()->get('brand_color'), 'colour saved');
+    $page = T::req('GET', '/')->body;
+    T::ok((bool) preg_match('#<link rel="stylesheet" href="/brand\.css\?v=([a-f0-9]{8})">#', $page, $v), 'pages load the library\'s colour');
+    T::ok(str_contains($page, '<meta name="theme-color" content="#9D174D" media="(prefers-color-scheme: light)">'), 'the status bar takes the colour');
+    $css = T::req('GET', '/brand.css?v=' . ($v[1] ?? ''));
+    T::ok(str_contains($css->headers['Content-Type'] ?? '', 'text/css'), 'served as a stylesheet');
+    T::ok(str_contains($css->body, '--primary: #9D174D;') && str_contains($css->body, '@media (prefers-color-scheme: dark)'), 'light and dark colours');
+    T::ok(str_contains($css->headers['Cache-Control'] ?? '', 'immutable'), 'kept for good at its versioned address');
+    T::ok(str_contains(T::req('GET', '/brand.css')->headers['Cache-Control'] ?? '', 'no-cache'), 'checked each time without a version');
+
+    T::req('POST', '/settings/look', ['brand_color' => 'not a colour']);
+    T::eq('#9D174D', T::boot()->settings()->get('brand_color'), 'a wrong colour is refused');
+
+    T::req('POST', '/settings/staff', ['name' => 'Lakshmi', 'phone' => '9000000001', 'role' => 'librarian', 'pin' => '1357']);
+    sign_in('9000000001', '1357');
+    T::ok(!str_contains(T::req('GET', '/settings')->body, 'data-look'), 'librarians don\'t see the look settings');
+    T::eq(403, T::req('POST', '/settings/look', ['brand_color' => '#000000'])->status, 'librarians can\'t change the look');
+    T::eq('#9D174D', T::boot()->settings()->get('brand_color'), 'look unchanged');
+
+    T::$session = [];
+    $login = T::req('GET', '/login');
+    T::ok(str_contains($login->body, 'brand.css'), 'the sign-in page has the library\'s colour too');
+    T::eq(200, T::req('GET', '/brand.css')->status, 'the colour is public, for the sign-in page');
+};
+
+$tests['the library uploads its logo and it becomes the app icon'] = function () {
+    setup_library();
+    T::eq(200, T::req('GET', '/manifest.webmanifest')->status, 'the manifest is served by the app');
+    $man = json_decode(T::req('GET', '/manifest.webmanifest')->body, true);
+    T::eq('Sivakasi Public Library', $man['name'] ?? null, 'the app is named after the library');
+    T::eq('icons/icon-192.png', $man['icons'][1]['src'] ?? null, 'standard icons without a logo');
+
+    // The phone sends the shrunk logo with the three icons it made.
+    $r = T::upload('/settings/look', ['brand_color' => '#1D4F91'], ['logo' => logo_png(), 'icon_192' => icon_png(192), 'icon_512' => icon_png(512), 'icon_maskable' => icon_png(512)]);
+    T::eq(303, $r->status, 'look saved');
+    $brand = T::boot()->brand();
+    T::ok($brand->hasLogo() && $brand->hasIcons(), 'logo and icons kept');
+    [$w, $h, $type] = getimagesize((string) $brand->logoPath());
+    T::eq([512, 256, IMAGETYPE_PNG], [$w, $h, $type], 'a big logo is shrunk to 512 and stays a see-through PNG');
+    $v = $brand->version();
+
+    $page = T::req('GET', '/')->body;
+    T::ok(str_contains($page, '<img class="logo" src="/brand/logo?v=' . $v . '"'), 'the header shows the logo');
+    T::ok(str_contains($page, 'rel="apple-touch-icon" href="/brand/icon-512.png?v=' . $v . '"'), 'iPhone home screen icon is the logo');
+    T::ok(str_contains($page, 'rel="manifest" href="/manifest.webmanifest?v=' . $v . '"'), 'the manifest address changes with the look');
+    T::ok(str_contains(T::req('GET', '/settings')->body, 'Remove the logo'), 'the logo can be removed again');
+
+    $man = json_decode(T::req('GET', '/manifest.webmanifest')->body, true);
+    T::eq('brand/icon-192.png?v=' . $v, $man['icons'][0]['src'] ?? null, 'the app icon is the library\'s');
+    T::eq('maskable', $man['icons'][2]['purpose'] ?? null, 'with a maskable icon for Android');
+    T::eq('#1D4F91', $man['theme_color'] ?? null, 'the manifest takes the colour');
+    T::eq('#1D4F91', $man['background_color'] ?? null, 'the opening (splash) screen takes the colour');
+
+    // Anyone can load the look, even signed out: the sign-in page and the phone's home screen need it.
+    T::$session = [];
+    T::ok(str_contains(T::req('GET', '/login')->body, 'src="/brand/logo?v='), 'the sign-in page shows the logo');
+    foreach (['/brand/logo', '/brand/icon-192.png', '/brand/icon-512.png', '/brand/icon-maskable.png'] as $p) {
+        $res = T::req('GET', "$p?v=$v");
+        T::eq(200, $res->status, "$p is public");
+        T::eq('image/png', $res->headers['Content-Type'] ?? null, "$p is a PNG");
+    }
+    [$iw, $ih] = getimagesizefromstring(T::req('GET', '/brand/icon-512.png')->body);
+    T::eq([512, 512], [$iw, $ih], 'the icon is square');
+
+    // Icons that are missing or the wrong size are made on the server (when it has GD).
+    sign_in('9876543210', '2468');
+    $old = $brand->logoPath();
+    T::upload('/settings/look', ['brand_color' => '#1D4F91'], ['logo' => logo_png(200, 200), 'icon_512' => icon_png(300)]);
+    $brand = T::boot()->brand();
+    T::ok($brand->hasIcons(), 'icons made on the server');
+    [$iw] = getimagesize((string) $brand->iconPath('512'));
+    T::eq(512, $iw, 'a wrong-sized icon is remade');
+    T::ok(!is_file((string) $old), 'the old logo file is removed');
+
+    $r = T::upload('/settings/look', ['brand_color' => '#1D4F91'], ['logo' => ['name' => 'x.png', 'type' => 'image/png', 'tmp_name' => (function () { $t = tempnam(sys_get_temp_dir(), 'bad'); file_put_contents($t, 'not a picture'); return $t; })(), 'error' => UPLOAD_ERR_OK, 'size' => 13]]);
+    T::ok(T::boot()->brand()->hasLogo(), 'a file that is not a picture is refused and the logo stays');
+
+    T::req('POST', '/settings/look', ['brand_color' => '#1D4F91', 'remove_logo' => '1']);
+    $brand = T::boot()->brand();
+    T::ok(!$brand->hasLogo() && !$brand->hasIcons(), 'logo removed');
+    T::eq(404, T::req('GET', '/brand/logo')->status, 'no logo to serve');
+    $man = json_decode(T::req('GET', '/manifest.webmanifest')->body, true);
+    T::eq('icons/icon-192.png', $man['icons'][1]['src'] ?? null, 'the standard icons are back');
+};
+
+$tests['the look loads before setup and works offline'] = function () {
+    T::fresh();
+    T::eq(200, T::req('GET', '/manifest.webmanifest')->status, 'the manifest loads before setup');
+    T::eq(303, T::req('GET', '/books')->status, 'other pages still go to setup');
+    $sw = (string) file_get_contents(APP_ROOT . '/public/sw.js');
+    T::ok(str_contains($sw, "const VERSION = 'library-v6'"), 'phones pick up the new cache');
+    T::ok(str_contains($sw, '/\/brand(\.css$|\/)/'), 'the library\'s look is kept for offline use');
+    $js = (string) file_get_contents(APP_ROOT . '/public/assets/app.js');
+    T::ok(str_contains($js, 'function syncLook(doc)'), 'a saved look shows without a reload');
+    T::ok(str_contains($js, "data.set('icon_' + key"), 'the phone sends the icons it made from the logo');
+};
+
 // ---------------------------------------------------------------- run
 
 set_error_handler(static function (int $no, string $msg, string $file, int $line): bool {
@@ -1580,9 +1815,10 @@ foreach ($tests as $name => $fn) {
         echo "    - $f\n";
     }
 }
-foreach (array_merge(glob(T::$db . '*') ?: [], glob(T::covers() . '/*') ?: []) as $f) {
+foreach (array_merge(glob(T::$db . '*') ?: [], glob(T::covers() . '/*') ?: [], glob(T::brandDir() . '/*') ?: []) as $f) {
     @unlink($f);
 }
 @rmdir(T::covers());
+@rmdir(T::brandDir());
 printf("\n%d checks passed, %d failed.\n", T::$pass, count(T::$fails));
 exit(T::$fails ? 1 : 0);

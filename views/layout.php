@@ -6,6 +6,9 @@ $libraryName = $settings->get('library_name');
 $flash = $app->takeFlash();
 $forMember = ($area ?? 'staff') === 'member';
 $inApp = $app->inApp();
+/** @var \Library\Brand $brand */
+$look = $brand->version();
+$themeColor = \Library\Brand::palette($brand->color())['light']['--primary'];
 // Who the page is for, so a phone that changes hands drops the lists it kept for offline use.
 $who = $meMember ? 'm' . (int) $meMember['id'] : ($me ? 's' . (int) $me['id'] : '');
 $tabs = $forMember ? [
@@ -38,7 +41,7 @@ $topnav = $forMember ? [
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title><?= e($title ?? 'Library') ?> · <?= e($libraryName) ?></title>
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#0F6E64" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="<?= e($themeColor) ?>" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#14191C" media="(prefers-color-scheme: dark)">
 <meta name="csrf-token" content="<?= e(\Library\Csrf::token()) ?>">
 <meta name="base-path" content="<?= e($app->basePath()) ?>">
@@ -46,13 +49,19 @@ $topnav = $forMember ? [
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="<?= e($libraryName) ?>">
-<link rel="manifest" href="<?= e(url('/manifest.webmanifest')) ?>">
+<link rel="manifest" href="<?= e(url('/manifest.webmanifest', ['v' => $look])) ?>">
+<?php if ($brand->hasIcons()): ?>
+<link rel="icon" href="<?= e(url('/brand/icon-192.png', ['v' => $look])) ?>" type="image/png">
+<link rel="apple-touch-icon" href="<?= e(url('/brand/icon-512.png', ['v' => $look])) ?>">
+<?php else: ?>
 <link rel="icon" href="<?= e(url('/icons/icon.svg')) ?>" type="image/svg+xml">
 <link rel="apple-touch-icon" href="<?= e(url('/icons/apple-touch-icon.png')) ?>">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=Space+Grotesk:wght@600;700&amp;display=swap">
+<?php endif; ?>
+<link rel="preload" href="<?= e(url('/assets/fonts/inter-latin.woff2')) ?>" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="<?= e(asset('/assets/app.css')) ?>">
+<?php if ($brand->isCustom()): ?>
+<link rel="stylesheet" href="<?= e(url('/brand.css', ['v' => $look])) ?>">
+<?php endif; ?>
 <script src="<?= e(asset('/assets/app.js')) ?>" defer></script>
 </head>
 <body class="<?= $bare ? 'is-bare' : '' ?>" data-who="<?= e($who) ?>"<?= $meMember ? ' data-name="' . e((string) $meMember['name']) . '"' : '' ?><?= $forMember && $meMember ? ' data-member="' . (int) $meMember['id'] . '"' : '' ?>>
@@ -60,7 +69,7 @@ $topnav = $forMember ? [
 <?php if (!$bare): ?>
 <header class="topbar">
   <div class="topbar-in">
-    <a class="brand" href="<?= e(url($forMember ? '/me' : '/')) ?>"><?= icon('book', 28) ?><span><?= e($libraryName) ?></span></a>
+    <a class="brand" href="<?= e(url($forMember ? '/me' : '/')) ?>"><?= partial('partials/logo', ['size' => 32]) ?><span><?= e($libraryName) ?></span></a>
     <nav class="topnav" aria-label="Main">
       <?php foreach ($topnav as $key => [$href, $label]): ?>
       <a href="<?= e(url($href)) ?>" class="<?= $nav === $key ? 'is-on' : '' ?>"><?= e($label) ?></a>

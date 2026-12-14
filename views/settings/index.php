@@ -85,7 +85,36 @@ $isAdmin = $me && $me['role'] === 'admin';
 </div>
 
 <div>
-  <?php if ($isAdmin): ?>
+  <?php if ($isAdmin): $color = $brand->color(); ?>
+  <section class="section">
+    <h2 class="h3">Library look</h2>
+    <form class="form card look" method="post" action="<?= e(url('/settings/look')) ?>" enctype="multipart/form-data" data-look>
+      <?= csrf_field() ?>
+      <div class="field">
+        <span class="label" id="look-colour">Colour</span>
+        <div class="swatches" role="group" aria-labelledby="look-colour">
+          <?php foreach (\Library\Brand::PRESETS as $hex => $name): ?>
+          <button type="button" class="swatch swatch-<?= e(strtolower(ltrim($hex, '#'))) ?><?= $hex === $color ? ' is-on' : '' ?>" data-set-color="<?= e($hex) ?>" aria-label="<?= e($name) ?>" aria-pressed="<?= $hex === $color ? 'true' : 'false' ?>"></button>
+          <?php endforeach; ?>
+        </div>
+        <label class="color-field" for="brand_color"><input id="brand_color" name="brand_color" type="color" value="<?= e(strtolower($color)) ?>"><span>Or pick any colour</span></label>
+        <p class="hint">Used for buttons, links, the phone's status bar, the library card and the app's opening screen. Very light colours are made a little darker so text stays easy to read.</p>
+      </div>
+      <div class="field photo-pick logo-pick">
+        <span class="label">Logo</span>
+        <div class="logo-row">
+          <span class="logo-box" data-logo-preview><?= partial('partials/logo', ['size' => 56]) ?></span>
+          <label class="btn btn-secondary file-btn"><input class="sr" type="file" name="logo" accept="image/png,image/jpeg,image/webp" data-logo aria-label="Choose the library's logo"><?= icon('image', 18) ?><span><?= $brand->hasLogo() ? 'Change logo' : 'Choose a logo' ?></span></label>
+        </div>
+        <p class="hint">A square PNG with a see-through background looks best. It shows at the top of the app, on the sign-in page and on the library card, and becomes the app's home screen icon.</p>
+        <?php if ($brand->hasLogo()): ?>
+        <label class="check"><input type="checkbox" name="remove_logo" value="1"><span>Remove the logo and use the standard book icon</span></label>
+        <?php endif; ?>
+      </div>
+      <button class="btn btn-primary btn-block" type="submit">Save look</button>
+    </form>
+  </section>
+
   <section class="section">
     <h2 class="h3">Library rules</h2>
     <form class="form card rules" method="post" action="<?= e(url('/settings/rules')) ?>">

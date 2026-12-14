@@ -162,6 +162,7 @@ function icon(string $name, int $size = 22, string $extra = ''): string
         'chevron-right' => '<path d="M9 6l6 6-6 6"/>',
         'chevron-left' => '<path d="M15 6l-6 6 6 6"/>',
         'plus' => '<path d="M12 5v14M5 12h14"/>',
+        'image' => '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/>',
         'search' => '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
         'bell' => '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10 21a2 2 0 0 0 4 0"/>',
         'check' => '<path d="M20 6 9 17l-5-5"/>',
