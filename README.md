@@ -88,6 +88,22 @@ Nothing to sign up for and nothing to pay. The app makes its own key pair the fi
 
 Messages are encrypted for each phone (RFC 8291) and signed with the library's key (VAPID, RFC 8292) in `src/Push.php`, with no packages. If you move to a new server, keep the database: a new key pair would mean members turn reminders on again.
 
+### As a phone app (AppifyWeb24 or another app wrapper)
+
+Point the app at `https://your-site/?app=1`. The site then remembers it is inside the app (a cookie) and also knows the AppifyWeb24 app by its user agent; set other words in `'app_shell' => ['ua' => [...]]` if your app names itself differently. `/?app=0` goes back to the browser look.
+
+Inside the app: the "Add to Home screen" hints are hidden, the Android back button closes the open sheet or scanner before leaving the screen, lists refresh when pulled down, screens slide in, lend and return give a short vibration (Android, if the app allows vibration), and text on buttons can't be selected by accident. Everywhere: dark mode follows the phone, and the book, member and "my books" lists that were opened before still show with no connection.
+
+**Reminders through the app.** Web push keeps working in browsers. For the app, the app hands the site its push token in one of three ways, any time after the page loads:
+
+```js
+window.LibraryApp.setPushToken(token, 'android');            // or 'ios'
+window.libraryPushToken = {token: token, platform: 'android'}; // set before the page's script runs
+document.dispatchEvent(new CustomEvent('library:push-token', {detail: {token, platform}}));
+```
+
+The token is stored for the signed-in member (`app_devices` table). Daily reminders and the "Send a test" button go through `'app_push'` in `config.php`: until you give it a `send` function (see `config.example.php`), tokens are kept and nothing is sent, and the app shows no reminder card.
+
 ### SMS provider
 
 Until you add one, messages are written to `storage/logs/sms.log` and nothing is sent. To send real SMS, set `'sms' => ['driver' => 'yourprovider', ...keys]` in `config.php` and add the HTTP call in `deliver()` in `src/Sms.php`.
@@ -104,7 +120,7 @@ The tests drive the real app against a throwaway SQLite file: setup, staff and m
 
 ```
 public/      web root: index.php, assets/ (CSS, JS), icons, manifest, service worker
-src/         the app: App (routes), Library (all rules), Db, Auth, Sms, Controllers/
+src/         the app: App (routes), Library (all rules), Db, Auth, Sms, Push, AppShell, AppPush, Controllers/
 views/       page templates and partials
 bin/         cron jobs and the sample-data script
 storage/     SQLite database and logs (not public)

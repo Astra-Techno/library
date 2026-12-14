@@ -115,6 +115,6 @@
     <li><a href="<?= e(url('/members/new')) ?>">Add a member</a>. The app makes their library card.</li>
     <li><a href="<?= e(url('/lend')) ?>">Lend a book</a> in three taps.</li>
   </ol>
-  <p class="muted">On a phone, use your browser's "Add to Home screen" to open this like an app.</p>
+  <?php if (!$app->inApp()): ?><p class="muted only-browser">On a phone, use your browser's "Add to Home screen" to open this like an app.</p><?php endif; ?>
 </section>
 <?php endif; ?>

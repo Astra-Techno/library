@@ -7,7 +7,10 @@
  *  - barcode scanning with the camera where the browser supports it
  *  - toasts with Undo, confirm prompts, live search, offline app shell
  *  - book and profile photos are shrunk on the phone before upload (small and quick)
- *  - members turn on free reminders on their phone (web push)
+ *  - members turn on free reminders on their phone (web push, or the phone app's own push)
+ *  - inside a phone app (AppifyWeb24 and similar): Android back closes sheets, pull to refresh,
+ *    slide between screens, a short vibration on lend and return
+ *  - with no connection, the last loaded lists show, marked as saved earlier
  */
 (() => {
   'use strict';
@@ -17,21 +20,74 @@
   const token = () => $('meta[name="csrf-token"]')?.content || '';
   const base = $('meta[name="base-path"]')?.content || '';
   const sameOrigin = (url) => { try { return new URL(url, location.href).origin === location.origin; } catch { return false; } };
+  const root = document.documentElement;
+  const installed = navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
+  const inApp = () => root.classList.contains('in-app');
+  const appLike = () => inApp() || installed;
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch { /* private mode */ } },
+    del(k) { try { localStorage.removeItem(k); } catch { /* private mode */ } },
+  };
+  const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // A short buzz to confirm lend and return. Phones without a vibration motor (and iPhones) ignore it.
+  const buzz = (pattern) => { try { if (navigator.vibrate) navigator.vibrate(pattern); } catch { /* not allowed */ } };
 
   /* ------------------------------------------------------------ Page swapping */
 
   let navigating = null;
 
-  async function visit(url, { push = true, method = 'GET', body = null } = {}) {
+  // Where we are in this tab's history, so Back slides the right way and the page's
+  // own "< Books" link can step back instead of piling up screens.
+  const STACK_KEY = 'library-stack';
+  let here = (history.state && Number.isInteger(history.state.idx)) ? history.state.idx : 0;
+  const stack = (() => { try { return JSON.parse(sessionStorage.getItem(STACK_KEY) || '[]'); } catch { return []; } })();
+  const saveStack = () => { try { sessionStorage.setItem(STACK_KEY, JSON.stringify(stack.slice(0, here + 1))); } catch { /* full */ } };
+  const samePage = (a, b) => { try { const x = new URL(a, location.href); const y = new URL(b, location.href); return x.pathname === y.pathname && x.search === y.search; } catch { return false; } };
+
+  function pushEntry(state, url) {
+    here += 1;
+    history.pushState({ ...state, idx: here }, '', url);
+    stack[here] = location.href;
+    stack.length = here + 1;
+    saveStack();
+  }
+
+  // Slide in from the right going forward, from the left going back; tabs just fade.
+  function animatePage(dir) {
+    const page = $('#page');
+    if (!page || !dir || reducedMotion()) return;
+    page.classList.add('enter-' + dir);
+    page.addEventListener('animationend', () => page.classList.remove('enter-' + dir), { once: true });
+  }
+
+  // Grey placeholder rows while a slow page loads, in place of a blank or frozen screen.
+  function showSkeleton() {
+    const page = $('#page');
+    if (!page || page.classList.contains('is-skeleton')) return;
+    const sk = document.createElement('div');
+    sk.className = 'skeleton';
+    sk.setAttribute('aria-hidden', 'true');
+    sk.innerHTML = '<div class="sk sk-title"></div><div class="sk sk-search"></div>'
+      + '<div class="sk-list">' + '<div class="sk-row"><div class="sk sk-thumb"></div><div class="sk-lines"><div class="sk sk-line"></div><div class="sk sk-line sk-short"></div></div></div>'.repeat(6) + '</div>';
+    page.append(sk);
+    page.classList.add('is-skeleton');
+    page.setAttribute('aria-busy', 'true');
+  }
+
+  async function visit(url, { push = true, method = 'GET', body = null, dir = null } = {}) {
     if (navigating) navigating.abort();
     const ctl = new AbortController();
     navigating = ctl;
     const page = $('#page');
+    const moving = method === 'GET' && !samePage(url, location.href);
     page && page.classList.add('is-loading');
+    const skel = moving ? setTimeout(showSkeleton, 180) : null;
     try {
       const res = await fetch(url, {
         method, body, signal: ctl.signal, credentials: 'same-origin',
-        headers: { 'X-Requested-With': 'library-app' },
+        headers: { 'X-Requested-With': 'library-app', Accept: 'text/html' },
       });
       const finalUrl = res.url || url;
       const type = res.headers.get('content-type') || '';
@@ -45,26 +101,58 @@
       document.title = doc.title;
       const meta = $('meta[name="csrf-token"]', doc);
       if (meta) $('meta[name="csrf-token"]').content = meta.content;
+      ['who', 'member'].forEach((k) => {
+        if (doc.body.dataset[k] !== undefined) document.body.dataset[k] = doc.body.dataset[k];
+        else delete document.body.dataset[k];
+      });
       $('#shell').replaceWith(newShell);
-      if (push) history.pushState({ swap: true }, '', finalUrl);
-      else if (finalUrl !== location.href) history.replaceState({ swap: true }, '', finalUrl);
+      if (push) pushEntry({ swap: true }, finalUrl);
+      else if (finalUrl !== location.href) {
+        history.replaceState({ swap: true, idx: here }, '', finalUrl);
+        stack[here] = location.href; saveStack();
+      }
       if (!location.hash) window.scrollTo(0, 0);
+      animatePage(dir);
       enhance();
     } catch (err) {
       if (err.name !== 'AbortError') location.href = url;
     } finally {
+      clearTimeout(skel);
       if (navigating === ctl) navigating = null;
-      $('#page')?.classList.remove('is-loading');
+      const p = $('#page');
+      if (p && p === page && p.classList.contains('is-skeleton')) {
+        p.classList.remove('is-skeleton'); p.removeAttribute('aria-busy'); $('.skeleton', p)?.remove();
+      }
+      p?.classList.remove('is-loading');
     }
   }
 
-  history.replaceState({ swap: true }, '', location.href);
+  history.replaceState({ ...(history.state || {}), swap: true, idx: here }, '', location.href);
+  stack[here] = location.href;
+  saveStack();
+
+  // Step back over an entry we added ourselves (an open sheet or scanner) without reloading anything.
+  let quietPop = null;
+  function backQuietly() {
+    return new Promise((done) => {
+      quietPop = done;
+      history.back();
+      setTimeout(() => { if (quietPop === done) { quietPop = null; done(); } }, 500);
+    });
+  }
+
+  // Back (the Android back button, a swipe, or the browser's): close what is on top first.
   window.addEventListener('popstate', (e) => {
+    const idx = e.state && Number.isInteger(e.state.idx) ? e.state.idx : here - 1;
+    const back = idx < here;
+    here = idx;
+    if (quietPop) { const done = quietPop; quietPop = null; done(); return; }
+    if (scanner && !scanner.hidden) { stopScan(); return; }
     if (sheet.open) { closeSheet(false); return; }
-    if (e.state && e.state.swap) visit(location.href, { push: false });
+    if (e.state && e.state.swap) visit(location.href, { push: false, dir: back ? 'back' : 'fwd' });
   });
 
-  document.addEventListener('click', (e) => {
+  document.addEventListener('click', async (e) => {
     const a = e.target.closest('a[href]');
     if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     if (a.target || a.hasAttribute('download') || !sameOrigin(a.href)) return;
@@ -77,9 +165,15 @@
       openSheet(a.href);
       return;
     }
-    if (a.closest('.sheet')) closeSheet(false);
     e.preventDefault();
-    visit(a.href);
+    if (a.closest('.sheet')) await closeSheet();
+    // "< Books" on a details page: when Books is the screen we came from, step back to it.
+    if (a.hasAttribute('data-back') && here > 0 && stack[here - 1] && samePage(stack[here - 1], a.href)) {
+      history.back();
+      return;
+    }
+    const tab = a.closest('.tabbar, .topnav, .brand');
+    visit(a.href, { dir: tab ? 'fade' : (a.hasAttribute('data-back') ? 'back' : 'fwd') });
   });
 
   // Forms: GET forms swap in place; POST forms post with fetch and swap the result.
@@ -91,6 +185,8 @@
     if (form.hasAttribute('data-return')) { e.preventDefault(); markReturned(form); return; }
     if (!sameOrigin(form.action)) return;
     e.preventDefault();
+    const method0 = (form.getAttribute('method') || 'GET').toUpperCase();
+    if (method0 !== 'GET' && navigator.onLine === false) { toast('You are offline. This needs a connection.', 'error'); return; }
     const data = new FormData(form);
     if (e.submitter && e.submitter.name) data.append(e.submitter.name, e.submitter.value);
     const method = (form.getAttribute('method') || 'GET').toUpperCase();
@@ -111,9 +207,13 @@
     if (inSheet) {
       // Actions in the sheet: post, close the sheet, refresh the page underneath.
       data.set('back', location.pathname + location.search);
-      closeSheet(false);
+      await closeSheet();
     }
+    const path = new URL(form.action, location.href).pathname;
+    const feel = /\/lend$/.test(path) ? 'lend' : /\/return$/.test(path) ? 'return' : null;
     await visit(form.action, { method: 'POST', body: data, push: !inSheet && !form.hasAttribute('data-undo') && !isActionUrl(form.action) });
+    // Lent or returned: a short buzz, only when the page says it worked.
+    if (feel && $('[data-toast].is-ok')) buzz(feel === 'lend' ? [12, 60, 12] : 18);
   });
 
   // Posting an action redirects back to the page we are on: don't add a history entry.
@@ -125,10 +225,15 @@
     const body = new FormData();
     body.append('_token', token());
     Object.entries(extra).forEach(([k, v]) => body.append(k, v));
-    const res = await fetch(url, {
-      method: 'POST', body, credentials: 'same-origin',
-      headers: { Accept: 'application/json', 'X-Requested-With': 'library-app' },
-    });
+    let res;
+    try {
+      res = await fetch(url, {
+        method: 'POST', body, credentials: 'same-origin',
+        headers: { Accept: 'application/json', 'X-Requested-With': 'library-app' },
+      });
+    } catch {
+      throw new Error('No connection. Please try again when you are online.');
+    }
     let json = {};
     try { json = await res.json(); } catch { /* not JSON */ }
     if (!res.ok || json.ok === false) throw new Error(json.message || 'Something went wrong. Please try again.');
@@ -139,7 +244,7 @@
     const li = form.closest('li');
     try {
       const json = await postJson(form.action);
-      if (navigator.vibrate) navigator.vibrate(15);
+      buzz(18);
       toast(json.message || 'Returned.');
       if (li) {
         const badge = $('[data-status]', li);
@@ -209,7 +314,7 @@
       sheet.classList.remove('is-closing');
       if (!sheet.open) {
         sheet.showModal();
-        history.pushState({ sheet: true }, '', location.href);
+        pushEntry({ sheet: true }, location.href);
       }
       sheetBody.scrollTop = 0;
     } catch {
@@ -217,11 +322,13 @@
     }
   }
 
+  // Close the sheet. Unless Back already did, also step back over the sheet's history entry,
+  // so the next Back goes to the previous screen and not to an empty step.
   function closeSheet(viaHistory = true) {
-    if (!sheet || !sheet.open) return;
+    if (!sheet || !sheet.open || sheet.classList.contains('is-closing')) return Promise.resolve();
     sheet.classList.add('is-closing');
     setTimeout(() => { sheet.close(); sheet.classList.remove('is-closing'); sheetBody.replaceChildren(); }, 200);
-    if (viaHistory && history.state && history.state.sheet) history.back();
+    return viaHistory && history.state && history.state.sheet ? backQuietly() : Promise.resolve();
   }
 
   if (sheet) {
@@ -309,6 +416,7 @@
       const video = $('video', scanner);
       video.srcObject = stream;
       scanner.hidden = false;
+      pushEntry({ scanner: true }, location.href);
       await video.play();
       const tick = async () => {
         if (!stream) return;
@@ -316,8 +424,8 @@
           const codes = await detector.detect(video);
           if (codes.length) {
             const value = codes[0].rawValue;
-            stopScan();
-            if (navigator.vibrate) navigator.vibrate(40);
+            stopScan(true);
+            buzz(40);
             target.value = value;
             const form = target.form;
             if (form && target.type === 'search') form.requestSubmit ? form.requestSubmit() : form.submit();
@@ -328,17 +436,19 @@
       };
       tick();
     } catch {
-      stopScan();
+      stopScan(true);
       toast('Could not open the camera. Type the barcode instead.', 'error');
     }
   }
 
-  function stopScan() {
+  function stopScan(viaHistory = false) {
     if (scanLoop) cancelAnimationFrame(scanLoop);
     scanLoop = null;
     if (stream) stream.getTracks().forEach((t) => t.stop());
     stream = null;
+    const wasOpen = scanner && !scanner.hidden;
     if (scanner) scanner.hidden = true;
+    if (viaHistory && wasOpen && history.state && history.state.scanner) backQuietly();
   }
 
   document.addEventListener('click', (e) => {
@@ -349,7 +459,7 @@
       const target = sel ? $(sel) : btn.closest('label, .input-btn')?.querySelector('input');
       if (target) startScan(target);
     }
-    if (e.target.closest('[data-scan-close]')) stopScan();
+    if (e.target.closest('[data-scan-close]')) stopScan(true);
   });
 
   /* ------------------------------------------------------------ Book and profile photos */
@@ -465,6 +575,9 @@
     }
 
     setupPush();
+    if (inApp()) sendAppToken().catch(() => {});
+    offlineBar();
+    checkWho();
 
     // Autofocus does not fire after a swap.
     const af = $('#page [autofocus]');
@@ -474,9 +587,9 @@
   /* ------------------------------------------------------------ Reminders (web push) */
 
   const isIos = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const installed = navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
   const canPush = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
   const LATER_KEY = 'library-push-later';
+  const later = () => Date.now() - Number(store.get(LATER_KEY) || 0) < 30 * 864e5;
 
   function keyBytes(b64) {
     const pad = '='.repeat((4 - (b64.length % 4)) % 4);
@@ -510,10 +623,11 @@
     const state = $('[data-push-state]', box);
     const btn = (name) => $('[data-push-' + name + ']', box);
     const show = (names) => ['on', 'off', 'test', 'later'].forEach((n) => { btn(n).hidden = !names.includes(n); });
-    const later = () => { try { return Date.now() - Number(localStorage.getItem(LATER_KEY) || 0) < 30 * 864e5; } catch { return false; } };
+    if (box.hasAttribute('data-push-app')) { setupAppPush(box, { prompt, state, btn, show }); return; }
 
     const render = (mode) => {
-      $('[data-push-ios]', box).hidden = mode !== 'ios';
+      const ios = $('[data-push-ios]', box);
+      if (ios) ios.hidden = mode !== 'ios';
       if (mode === 'on') { state.textContent = 'On. You will get an alert before a book is due, and if one is late.'; show(['test', 'off']); }
       else if (mode === 'off') { state.textContent = 'Get a free alert before a book is due, and if one is late.'; show(prompt ? ['on', 'later'] : ['on']); }
       else if (mode === 'blocked') { state.textContent = 'Alerts are blocked for this app. Allow notifications for it in your phone’s settings, then come back here.'; show([]); }
@@ -578,9 +692,177 @@
     });
 
     btn('later').addEventListener('click', () => {
-      try { localStorage.setItem(LATER_KEY, String(Date.now())); } catch { /* private mode */ }
+      store.set(LATER_KEY, String(Date.now()));
       box.hidden = true;
     });
+  }
+
+  /* ------------------------------------------------------------ Reminders inside the phone app */
+
+  /*
+   * Inside AppifyWeb24 (or a similar app that wraps this website) web push usually
+   * does not work. The app hands the page its own push token instead, by calling
+   *     window.LibraryApp.setPushToken(token, 'android' | 'ios')
+   * or, before this script has loaded, by setting
+   *     window.libraryPushToken = { token, platform }
+   * or by firing  document.dispatchEvent(new CustomEvent('library:push-token', { detail: { token, platform } })).
+   * A signed-in member's token is sent to the library, which sends due and late reminders to it.
+   */
+  const TOKEN_KEY = 'library-app-token';
+  const SENT_KEY = 'library-app-token-sent';
+  const OFF_KEY = 'library-app-push-off';
+
+  function appToken() {
+    try { const t = JSON.parse(store.get(TOKEN_KEY) || 'null'); return t && typeof t.token === 'string' ? t : null; } catch { return null; }
+  }
+
+  async function sendAppToken(force = false) {
+    const t = appToken();
+    const member = document.body.dataset.member;
+    if (!t || !member || store.get(OFF_KEY) === member) return false;
+    const day = new Date().toISOString().slice(0, 10);
+    const key = member + '|' + t.token + '|' + day;
+    if (!force && store.get(SENT_KEY) === key) return true;
+    await postJson(base + '/me/app-push', { token: t.token, platform: t.platform || 'other' });
+    store.set(SENT_KEY, key);
+    return true;
+  }
+
+  function setPushToken(token, platform) {
+    token = String(token || '').trim();
+    if (!token) return;
+    platform = /^(android|ios)$/i.test(String(platform || '')) ? String(platform).toLowerCase() : (/Android/i.test(navigator.userAgent) ? 'android' : (/iPhone|iPad|iPod/.test(navigator.userAgent) ? 'ios' : 'other'));
+    const old = appToken();
+    store.set(TOKEN_KEY, JSON.stringify({ token, platform }));
+    if (!old || old.token !== token) store.del(SENT_KEY);
+    // Only the phone app hands over a token: remember that this is the app, for the server too.
+    if (!inApp()) {
+      root.classList.add('in-app');
+      document.cookie = 'library_app=1; Path=/; Max-Age=63072000; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '');
+    }
+    sendAppToken().catch(() => {}).finally(() => { const box = $('[data-push-app]'); if (box) { delete box.dataset.ready; setupPush(); } });
+  }
+
+  window.LibraryApp = Object.freeze({ setPushToken, inApp: () => inApp() });
+  document.addEventListener('library:push-token', (e) => { if (e.detail) setPushToken(e.detail.token, e.detail.platform); });
+  if (window.libraryPushToken && window.libraryPushToken.token) setPushToken(window.libraryPushToken.token, window.libraryPushToken.platform);
+
+  async function setupAppPush(box, { prompt, state, btn, show }) {
+    const member = document.body.dataset.member;
+    const render = (mode) => {
+      if (mode === 'on') { state.textContent = 'On. You will get an alert before a book is due, and if one is late.'; show(['test', 'off']); }
+      else if (mode === 'off') { state.textContent = 'Get a free alert before a book is due, and if one is late.'; show(prompt ? ['on', 'later'] : ['on']); }
+      else { state.textContent = 'Allow notifications for this app in your phone’s settings to get an alert before a book is due.'; show([]); }
+      box.hidden = prompt ? !(mode === 'off' && !later()) : false;
+    };
+    const busy = (on) => $$('button', box).forEach((b) => { b.disabled = on; });
+    const mode = () => (!appToken() ? 'none' : store.get(OFF_KEY) === member ? 'off' : 'on');
+
+    // The library lost track of this phone (new phone list, restored data): tell it again.
+    if (mode() === 'on' && box.dataset.phones === '0') await sendAppToken(true).catch(() => {});
+    render(mode());
+    if (box.dataset.wired) return;
+    box.dataset.wired = '1';
+
+    btn('on').addEventListener('click', async () => {
+      busy(true);
+      try {
+        store.del(OFF_KEY);
+        await sendAppToken(true);
+        toast('Reminders are on for this phone.');
+        render('on');
+        if (prompt) box.hidden = true;
+      } catch (err) { toast(err.message, 'error'); } finally { busy(false); }
+    });
+    btn('off').addEventListener('click', async () => {
+      busy(true);
+      try {
+        const t = appToken();
+        const json = await postJson(base + '/me/app-push/off', { token: t ? t.token : '' });
+        store.set(OFF_KEY, member);
+        store.del(SENT_KEY);
+        toast(json.message || 'Reminders are off.');
+        render('off');
+      } catch (err) { toast(err.message, 'error'); } finally { busy(false); }
+    });
+    btn('test').addEventListener('click', async () => {
+      busy(true);
+      try { const json = await postJson(base + '/me/push/test'); toast(json.message || 'Sent.'); }
+      catch (err) { toast(err.message, 'error'); } finally { busy(false); }
+    });
+    btn('later').addEventListener('click', () => { store.set(LATER_KEY, String(Date.now())); box.hidden = true; });
+  }
+
+  /* ------------------------------------------------------------ Pull to refresh (in the app) */
+
+  const ptr = document.createElement('div');
+  ptr.className = 'ptr';
+  ptr.setAttribute('aria-hidden', 'true');
+  ptr.innerHTML = '<span class="ptr-spin"></span>';
+  document.body.append(ptr);
+  const PTR_AT = 72;
+  let pull = null;
+
+  document.addEventListener('touchstart', (e) => {
+    if (!appLike() || e.touches.length !== 1 || window.scrollY > 0 || (sheet && sheet.open) || (scanner && !scanner.hidden)) return;
+    if (e.target.closest('input, textarea, select, video, .sheet, [data-no-pull]') || document.body.classList.contains('is-bare')) return;
+    pull = { y: e.touches[0].clientY, x: e.touches[0].clientX, d: 0, on: false };
+  }, { passive: true });
+
+  document.addEventListener('touchmove', (e) => {
+    if (!pull) return;
+    const dy = e.touches[0].clientY - pull.y;
+    const dx = e.touches[0].clientX - pull.x;
+    if (!pull.on) {
+      if (dy < 10 || Math.abs(dx) > dy || window.scrollY > 0) { if (dy < -4 || Math.abs(dx) > 10) pull = null; return; }
+      pull.on = true;
+      ptr.classList.add('is-pulling');
+    }
+    pull.d = Math.min(120, (dy - 10) * 0.5);
+    ptr.style.transform = `translate(-50%, ${pull.d}px) rotate(${pull.d * 3}deg)`;
+    ptr.classList.toggle('is-ready', pull.d >= PTR_AT * 0.75);
+  }, { passive: true });
+
+  document.addEventListener('touchend', () => {
+    if (!pull) return;
+    const p = pull; pull = null;
+    if (!p.on) return;
+    ptr.classList.remove('is-pulling', 'is-ready');
+    if (p.d >= PTR_AT * 0.75) {
+      ptr.classList.add('is-loading');
+      ptr.style.transform = '';
+      buzz(8);
+      visit(location.href, { push: false }).finally(() => { ptr.classList.remove('is-loading'); });
+    } else {
+      ptr.style.transform = '';
+    }
+  });
+
+  /* ------------------------------------------------------------ Offline copies */
+
+  // A page from the phone's saved copy (no connection): say so, and when it was saved.
+  function offlineBar() {
+    const shell = $('#shell');
+    const saved = shell && shell.dataset.offlineSaved;
+    if (!saved || $('.offline-bar', shell)) return;
+    const when = new Date(saved);
+    const bar = document.createElement('div');
+    bar.className = 'offline-bar';
+    bar.setAttribute('role', 'status');
+    const sameDay = when.toDateString() === new Date().toDateString();
+    const at = isNaN(when) ? '' : (sameDay ? when.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : when.toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }));
+    bar.textContent = 'You are offline. This is the copy from ' + (at || 'earlier') + '. Pull down to try again.';
+    $('#page', shell)?.prepend(bar);
+  }
+
+  // Someone else signed in on this phone: drop the lists kept for the last person.
+  function checkWho() {
+    const who = document.body.dataset.who || '';
+    const last = store.get('library-who');
+    if (last !== null && last !== who && navigator.serviceWorker && navigator.serviceWorker.controller) {
+      navigator.serviceWorker.controller.postMessage({ type: 'forget-pages' });
+    }
+    store.set('library-who', who);
   }
 
   /* ------------------------------------------------------------ PWA */

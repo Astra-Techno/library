@@ -45,6 +45,24 @@ return [
         // 'subject' => 'mailto:you@example.com',
     ],
 
+    // Inside a phone app made with AppifyWeb24 (or another app wrapper).
+    // The site knows it is in the app when the app's user agent holds one of
+    // these words, or when the app opens it at /?app=1.
+    'app_shell' => [
+        // 'ua' => ['AppifyWeb24'],
+    ],
+
+    // Reminders through the phone app's own push service, for members who use
+    // the app. The app hands its token to window.LibraryApp.setPushToken().
+    //   'driver' => 'none'  keep tokens, send nothing (until a sender is set)
+    //   'driver' => 'log'   write to storage/logs/app-push.log, for testing
+    //   'send' => function (string $token, string $platform, array $message): string
+    //       send it with your push service; $message has title, body, url, tag;
+    //       answer 'ok', 'gone' (app removed, token is dropped) or 'fail'.
+    'app_push' => [
+        'driver' => 'none',
+    ],
+
     // Hour of the day (0 to 23) that bin/daily.php --if-due sends reminders.
     'daily_hour' => 9,
 

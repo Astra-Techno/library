@@ -116,7 +116,8 @@ final class Response
     {
         http_response_code($this->status);
         foreach ($this->headers as $k => $v) {
-            header("$k: $v");
+            // Keep the session cookie that PHP already set when we add one of our own.
+            header("$k: $v", strtolower($k) !== 'set-cookie');
         }
         echo $this->body;
     }

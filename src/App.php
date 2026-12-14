@@ -26,6 +26,8 @@ final class App
     private Covers $photos;
     private Library $lib;
     private Push $push;
+    private AppPush $appPush;
+    private ?AppShell $shell = null;
     private Router $router;
 
     /** @param array<string, mixed> $config */
@@ -41,7 +43,8 @@ final class App
         $this->covers = new Covers(self::storeDir($config, 'covers_path', 'covers'), $config['cover_download'] ?? null);
         $this->photos = new Covers(self::storeDir($config, 'photos_path', 'photos'), null, 'a photo of a face');
         $this->push = new Push($this->db, $this->settings, (array) ($config['push'] ?? []), $config['push_transport'] ?? null);
-        $this->lib = new Library($this->db, $this->settings, $this->sms, $this->covers, $this->photos, $this->push);
+        $this->appPush = new AppPush($this->db, (array) ($config['app_push'] ?? []));
+        $this->lib = new Library($this->db, $this->settings, $this->sms, $this->covers, $this->photos, $this->push, $this->appPush);
         $this->router = new Router();
         $this->routes();
     }
@@ -58,6 +61,10 @@ final class App
     public function lib(): Library { return $this->lib; }
     /** Free reminders on members' phones (web push). */
     public function push(): Push { return $this->push; }
+    /** Reminders through the phone app's own push service (AppifyWeb24 and similar). */
+    public function appPush(): AppPush { return $this->appPush; }
+    /** True when the page is open inside the phone app rather than a browser. */
+    public function inApp(): bool { return $this->shell?->inApp ?? false; }
     public function covers(): Covers { return $this->covers; }
     /** Members' profile pictures, stored the same way as book covers, in their own folder. */
     public function photos(): Covers { return $this->photos; }
@@ -162,6 +169,8 @@ final class App
         $r->post('/me/push', [$mine, 'pushOn']);
         $r->post('/me/push/off', [$mine, 'pushOff']);
         $r->post('/me/push/test', [$mine, 'pushTest']);
+        $r->post('/me/app-push', [$mine, 'appPushOn']);
+        $r->post('/me/app-push/off', [$mine, 'appPushOff']);
 
         $r->get('/settings', [$set, 'index']);
         $r->post('/settings/rules', [$set, 'saveRules']);
@@ -184,6 +193,18 @@ final class App
     }
 
     public function handle(Request $request): Response
+    {
+        $this->shell = AppShell::detect($request, (array) ($this->config['app_shell'] ?? []));
+        $response = $this->route($request);
+        $https = ($request->headers['x-forwarded-proto'] ?? '') === 'https' || (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
+        $cookie = $this->shell->cookieHeader($https);
+        if ($cookie !== null) {
+            $response->headers['Set-Cookie'] = $cookie;
+        }
+        return $response;
+    }
+
+    private function route(Request $request): Response
     {
         try {
             if (!$this->settings->isSetUp() && $request->path !== '/setup') {

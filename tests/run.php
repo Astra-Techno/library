@@ -27,6 +27,10 @@ final class T
     /** Phone alerts the app posted, and what the fake push service answers, by URL. */
     public static array $pushed = [];
     public static array $pushStatus = [];
+    /** The phone app's push service (AppifyWeb24 and similar): on or off, what it was handed, what it answers by token. */
+    public static bool $appPush = false;
+    public static array $appSent = [];
+    public static array $appAnswer = [];
 
     public static function fresh(): void
     {
@@ -44,6 +48,9 @@ final class T
         self::$asked = [];
         self::$pushed = [];
         self::$pushStatus = [];
+        self::$appPush = false;
+        self::$appSent = [];
+        self::$appAnswer = [];
         self::boot();
     }
 
@@ -62,6 +69,10 @@ final class T
                 self::$pushed[] = ['url' => $url, 'headers' => $headers, 'body' => $body];
                 return self::$pushStatus[$url] ?? 201;
             },
+            'app_push' => self::$appPush ? ['send' => static function (string $token, string $platform, array $message): string {
+                self::$appSent[] = ['token' => $token, 'platform' => $platform] + $message;
+                return self::$appAnswer[$token] ?? 'ok';
+            }] : [],
         ]);
         return self::$app;
     }
@@ -1371,6 +1382,116 @@ $tests['the desk sends free reminders from its own WhatsApp'] = function () {
 
     T::ok(str_contains(T::req('GET', "/books/$b")->body, 'Remind Meena on WhatsApp'), 'late book details have it too');
     T::ok(!str_contains(T::req('GET', "/books/$b3")->body, 'on WhatsApp'), 'not for a book due much later');
+};
+
+/* ---------------------------------------------------- Inside the phone app (AppifyWeb24) */
+
+const APPIFY_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 7 Build/UQ1A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/126.0 Mobile Safari/537.36 AppifyWeb24/2.1';
+
+$tests['the app knows when it is open inside the phone app'] = function () {
+    setup_library();
+    sign_in('9876543210', '2468');
+
+    $web = T::req('GET', '/');
+    T::ok(str_contains($web->body, '<html lang="en">'), 'a browser gets the plain page');
+    T::ok(str_contains($web->body, 'Add to Home screen'), 'and the install hint while the library is empty');
+    T::ok(!isset($web->headers['Set-Cookie']), 'no cookie for browsers');
+
+    $app = T::req('GET', '/', [], ['user-agent' => APPIFY_UA]);
+    T::ok(str_contains($app->body, '<html lang="en" class="in-app">'), 'the AppifyWeb24 app is recognised by its user agent');
+    T::ok(!str_contains($app->body, 'Add to Home screen'), 'no "Add to Home screen" hint inside the app');
+
+    $start = T::req('GET', '/?app=1');
+    T::ok(str_contains($start->body, 'class="in-app"'), 'the app start address ?app=1 counts too');
+    T::ok(str_starts_with($start->headers['Set-Cookie'] ?? '', 'library_app=1; Path=/;'), 'and is remembered with a cookie');
+    T::ok(str_contains(T::req('GET', '/books', [], ['cookie' => 'library_session=x; library_app=1'])->body, 'class="in-app"'), 'later pages know from the cookie');
+    $off = T::req('GET', '/?app=0', [], ['cookie' => 'library_app=1']);
+    T::ok(!str_contains($off->body, 'class="in-app"'), '?app=0 goes back to the browser look');
+    T::ok(str_contains($off->headers['Set-Cookie'] ?? '', 'Max-Age=0'), 'and forgets the cookie');
+    T::ok(!str_contains(T::req('GET', '/', [], ['user-agent' => 'Mozilla/5.0 (Linux; Android 14; wv) Chrome/126 Mobile'])->body, 'class="in-app"'), 'other in-app browsers are not taken for it');
+
+    // Another wrapper's name can be set in config.php.
+    $other = new \Library\Request('GET', '/', [], [], ['user-agent' => 'Mozilla/5.0 MyShellApp/1.0']);
+    T::ok(\Library\AppShell::detect($other, ['ua' => ['MyShellApp']])->inApp, 'a word set in config.php is recognised');
+    T::ok(!\Library\AppShell::detect($other)->inApp, 'not by default');
+};
+
+$tests['every page follows the phone\'s dark mode and works offline'] = function () {
+    setup_library();
+    sign_in('9876543210', '2468');
+    $page = T::req('GET', '/books')->body;
+    T::ok(str_contains($page, '<meta name="color-scheme" content="light dark">'), 'pages say they have a dark look');
+    T::ok(str_contains($page, 'media="(prefers-color-scheme: dark)"'), 'the status bar colour follows dark mode');
+    T::ok(str_contains($page, 'data-who="s1"'), 'the page says who is signed in, so a shared phone drops the last person\'s saved lists');
+    $css = (string) file_get_contents(APP_ROOT . '/public/assets/app.css');
+    T::ok(str_contains($css, '@media (prefers-color-scheme: dark)'), 'styles have a dark set');
+    T::ok(!preg_match('/background: var\(--primary\); color: #fff/', $css), 'text on teal buttons follows the dark set');
+    $sw = (string) file_get_contents(APP_ROOT . '/public/sw.js');
+    T::ok(str_contains($sw, "const PAGES = 'library-pages'") && str_contains($sw, '/^books$/') && str_contains($sw, '/^members$/'), 'the book and member lists are kept for offline use');
+    T::ok(str_contains($sw, "/\/(login|logout)$/"), 'kept pages are dropped on sign in and sign out');
+    T::ok(str_contains((string) file_get_contents(APP_ROOT . '/public/assets/app.js'), 'window.LibraryApp'), 'the phone app can hand over its push token');
+};
+
+$tests['inside the phone app, reminders go through the app\'s own push'] = function () {
+    [$m, $b] = member_library();
+    $lib = T::lib();
+    $lib->lend($m, $b, date('Y-m-d', strtotime('+1 day')), null);
+    $token = 'fcm:APA91bHPRgkF3JUikC4ENAHEeMrd41Zxv3hVZjC9KtT8OvPVGJ-hQMRKRrZuJAEcl7B338qju59zJMjw2DELjzEvxwYv7hH5Ynpc1ODQ0aT4U4OFEeco8ohsN5PjL1iC2dNtk2BAokeMCg2ZXKqpc8FXKmhX94kIxQ';
+
+    // Until the app's push service is plugged in, the app shows no reminder card.
+    member_sign_in('9840011111', '1234');
+    $page = T::req('GET', '/me/profile', [], ['user-agent' => APPIFY_UA])->body;
+    T::ok(!str_contains($page, 'data-push'), 'no reminder card in the app before its push service is set up');
+    T::ok(str_contains($page, 'data-member="' . $m . '"'), 'the page says which member is signed in');
+    T::ok(str_contains(T::req('GET', '/me/profile')->body, 'data-key="'), 'browsers still get web push');
+
+    // The app hands over its token; the library keeps it even before sending works.
+    T::ok(T::json('/me/app-push', ['token' => $token, 'platform' => 'android'])['ok'] ?? false, 'token taken');
+    T::eq(1, T::app()->appPush()->count($m), 'one phone with the app');
+    T::eq(0, $lib->pushReminders(), 'nothing sent while the push service is not set up');
+    T::eq(422, T::json('/me/app-push', ['token' => 'has spaces <script>'])['status'], 'refuses a token that is not one');
+    T::eq(422, T::json('/me/app-push', ['token' => 'short'])['status'], 'and one too short');
+
+    T::$appPush = true;
+    $page = T::req('GET', '/me/profile', [], ['user-agent' => APPIFY_UA])->body;
+    T::ok(str_contains($page, 'data-push-app') && str_contains($page, 'data-phones="1"'), 'the app gets its own reminder card');
+    T::ok(!str_contains($page, 'Add to Home Screen'), 'without the iPhone install steps');
+    T::ok(str_contains(T::req('GET', '/me', [], ['user-agent' => APPIFY_UA])->body, 'data-mode="prompt"'), 'home page can ask in the app too');
+
+    $j = T::json('/me/push/test');
+    T::ok($j['ok'] ?? false, 'test reminder reaches the app');
+    T::eq($token, T::$appSent[0]['token'] ?? null, 'sent to the app token');
+    T::eq('android', T::$appSent[0]['platform'] ?? null, 'for an Android phone');
+    T::eq(0, count(T::$pushed), 'no web push tried for it');
+
+    T::$appSent = [];
+    T::app()->settings()->set('push_base', '/library');
+    T::eq(1, T::lib()->pushReminders(), 'daily reminder reaches the member in the app');
+    T::eq('Sivakasi Public Library: Book due back tomorrow', T::$appSent[0]['title'] ?? null, 'same words as web push');
+    T::eq('/library/me', T::$appSent[0]['url'] ?? null, 'opens the member app');
+    T::eq(0, T::lib()->pushReminders(), 'nothing twice');
+
+    sign_in('9876543210', '2468');
+    T::ok(str_contains(T::req('GET', "/members/$m")->body, 'App reminders</dt><dd>On, 1 phone'), 'the desk sees reminders are on');
+
+    // The same phone signing in as someone else moves to them.
+    $other = T::lib()->saveMember(['name' => 'Ravi', 'phone' => '9840033333', 'pin' => '5555']);
+    member_sign_in('9840033333', '5555');
+    T::json('/me/app-push', ['token' => $token, 'platform' => 'android']);
+    T::eq(0, T::app()->appPush()->count($m), 'no longer Meena\'s');
+    T::eq(1, T::app()->appPush()->count($other), 'now Ravi\'s');
+
+    // The app was removed from the phone: the push service says so, and we forget it.
+    T::$appAnswer[$token] = 'gone';
+    T::eq(422, T::json('/me/push/test')['status'], 'test says it did not arrive');
+    T::eq(0, T::app()->appPush()->count($other), 'token forgotten');
+
+    // Turning it off in the app.
+    T::$appAnswer = [];
+    T::json('/me/app-push', ['token' => $token, 'platform' => 'ios']);
+    T::ok(T::json('/me/app-push/off', ['token' => $token])['ok'] ?? false, 'turned off');
+    T::eq(0, T::app()->appPush()->count($other), 'no phones left');
+    T::eq(401, (member_sign_in('9840033333', '0000') && true) ? T::json('/me/app-push', ['token' => $token])['status'] : 0, 'must be signed in as a member');
 };
 
 // ---------------------------------------------------------------- run
