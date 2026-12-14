@@ -155,7 +155,14 @@ final class MeController extends Controller
     private function pushVars(int $memberId): array
     {
         $push = $this->app->push();
-        return ['key' => \Library\Push::available() ? $push->publicKey() : '', 'phones' => $push->count($memberId)];
+        $app = $this->app->appPush();
+        return [
+            'key' => \Library\Push::available() ? $push->publicKey() : '',
+            'phones' => $push->count($memberId),
+            'inApp' => $this->app->inApp(),
+            'appReady' => $app->enabled(),
+            'appPhones' => $app->count($memberId),
+        ];
     }
 
     /** This phone turned reminders on. */
@@ -177,7 +184,7 @@ final class MeController extends Controller
     public function pushTest(Request $r): Response
     {
         $m = $this->me();
-        $sent = $this->app->push()->toMember((int) $m['id'], [
+        $sent = $this->app->lib()->alertMember((int) $m['id'], [
             'title' => $this->app->settings()->get('library_name'),
             'body' => 'Reminders work. You will get a message here before a book is due.',
             'url' => url('/me'),
@@ -187,6 +194,21 @@ final class MeController extends Controller
             throw new RuleError('The reminder did not reach your phone. Turn reminders off and on again, then try once more.');
         }
         return $this->app->done($r, 'Sent. It should show on your phone in a moment.', url('/me/profile'));
+    }
+
+    /** The phone app (AppifyWeb24 or similar) handed the page its push token: send reminders there. */
+    public function appPushOn(Request $r): Response
+    {
+        $m = $this->me();
+        $this->app->appPush()->register((int) $m['id'], $r->str('token'), $r->str('platform', 'other'));
+        $this->rememberSite($r);
+        return $this->app->done($r, 'Reminders are on for this phone.', url('/me/profile'));
+    }
+
+    public function appPushOff(Request $r): Response
+    {
+        $this->app->appPush()->unregister((int) $this->me()['id'], $r->str('token'));
+        return $this->app->done($r, 'Reminders are off for this phone.', url('/me/profile'));
     }
 
     /**

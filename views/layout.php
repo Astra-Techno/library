@@ -5,6 +5,9 @@ $nav = $nav ?? '';
 $libraryName = $settings->get('library_name');
 $flash = $app->takeFlash();
 $forMember = ($area ?? 'staff') === 'member';
+$inApp = $app->inApp();
+// Who the page is for, so a phone that changes hands drops the lists it kept for offline use.
+$who = $meMember ? 'm' . (int) $meMember['id'] : ($me ? 's' . (int) $me['id'] : '');
 $tabs = $forMember ? [
     'me' => ['/me', 'My books', 'book'],
     'me-books' => ['/me/books', 'Find', 'search'],
@@ -29,12 +32,14 @@ $topnav = $forMember ? [
     'settings' => ['/settings', 'Settings'],
 ];
 ?><!doctype html>
-<html lang="en">
+<html lang="en"<?= $inApp ? ' class="in-app"' : '' ?>>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title><?= e($title ?? 'Library') ?> · <?= e($libraryName) ?></title>
-<meta name="theme-color" content="#0F6E64">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#0F6E64" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14191C" media="(prefers-color-scheme: dark)">
 <meta name="csrf-token" content="<?= e(\Library\Csrf::token()) ?>">
 <meta name="base-path" content="<?= e($app->basePath()) ?>">
 <meta name="mobile-web-app-capable" content="yes">
@@ -50,7 +55,7 @@ $topnav = $forMember ? [
 <link rel="stylesheet" href="<?= e(asset('/assets/app.css')) ?>">
 <script src="<?= e(asset('/assets/app.js')) ?>" defer></script>
 </head>
-<body class="<?= $bare ? 'is-bare' : '' ?>">
+<body class="<?= $bare ? 'is-bare' : '' ?>" data-who="<?= e($who) ?>"<?= $forMember && $meMember ? ' data-member="' . (int) $meMember['id'] . '"' : '' ?>>
 <div id="shell" data-nav="<?= e($nav) ?>">
 <?php if (!$bare): ?>
 <header class="topbar">

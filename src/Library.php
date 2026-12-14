@@ -17,6 +17,7 @@ final class Library
         private Covers $covers,
         private Covers $photos,
         private ?Push $push = null,
+        private ?AppPush $appPush = null,
     ) {
     }
 
@@ -841,14 +842,24 @@ final class Library
      */
     public function pushReminders(): int
     {
-        if ($this->push === null || !Push::available()) {
+        $web = $this->push !== null && Push::available();
+        $inApp = $this->appPush !== null && $this->appPush->enabled();
+        if (!$web && !$inApp) {
             return 0;
         }
         $before = max(0, $this->settings->int('reminder_days_before'));
         $dueDay = date('Y-m-d', strtotime('+' . $before . ' days'));
         $weekAgo = date('Y-m-d', strtotime('-6 days'));
         $today = today();
-        $phones = 'EXISTS (SELECT 1 FROM push_subscriptions p WHERE p.member_id = l.member_id)';
+        // Phones that take alerts: the browser's web push, the phone app's own push, or both.
+        $ways = [];
+        if ($web) {
+            $ways[] = 'EXISTS (SELECT 1 FROM push_subscriptions p WHERE p.member_id = l.member_id)';
+        }
+        if ($inApp) {
+            $ways[] = 'EXISTS (SELECT 1 FROM app_devices d WHERE d.member_id = l.member_id)';
+        }
+        $phones = '(' . implode(' OR ', $ways) . ')';
         $active = "JOIN members m ON m.id = l.member_id AND m.status = 'active'";
 
         $due = $this->db->all(
@@ -873,7 +884,7 @@ final class Library
                 $byMember[(int) $l['member_id']][] = $l;
             }
             foreach ($byMember as $memberId => $list) {
-                $sent = $this->push->toMember($memberId, $this->pushMessage($kind, $list));
+                $sent = $this->alertMember($memberId, $this->pushMessage($kind, $list));
                 if ($sent > 0) {
                     $reached[$memberId] = true;
                 }
@@ -884,6 +895,29 @@ final class Library
             }
         }
         return count($reached);
+    }
+
+    /**
+     * One alert to all of a member's phones: browsers by web push, the phone app by its own push.
+     * @param array{title: string, body: string, url?: string, tag?: string} $message
+     * @return int phones that took it
+     */
+    public function alertMember(int $memberId, array $message): int
+    {
+        $sent = 0;
+        if ($this->push !== null && Push::available()) {
+            $sent += $this->push->toMember($memberId, $message);
+        }
+        if ($this->appPush !== null) {
+            $sent += $this->appPush->toMember($memberId, $message);
+        }
+        return $sent;
+    }
+
+    /** Phones that get this member's alerts, in a browser or in the phone app. */
+    public function alertPhones(int $memberId): int
+    {
+        return ($this->push?->count($memberId) ?? 0) + ($this->appPush?->count($memberId) ?? 0);
     }
 
     /**

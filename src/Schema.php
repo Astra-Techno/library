@@ -10,7 +10,7 @@ namespace Library;
  */
 final class Schema
 {
-    public const VERSION = 4;
+    public const VERSION = 5;
 
     public static function migrate(Db $db): void
     {
@@ -36,6 +36,9 @@ final class Schema
         }
         if ($current < 4) {
             self::addPush($db, $mysql);
+        }
+        if ($current < 5) {
+            self::addAppDevices($db, $mysql);
         }
 
         $exists = $db->value("SELECT COUNT(*) FROM settings WHERE name = 'schema_version'");
@@ -247,6 +250,32 @@ final class Schema
             )$engine",
             'CREATE INDEX ' . ($mysql ? '' : 'IF NOT EXISTS ') . 'push_member ON push_subscriptions (member_id)',
             'CREATE INDEX ' . ($mysql ? '' : 'IF NOT EXISTS ') . 'push_log_loan ON push_log (loan_id, kind)',
+        ]);
+    }
+
+    /**
+     * Version 5: reminders inside the phone app (AppifyWeb24 and similar
+     * wrappers). Each phone where a member has the app, by its push token.
+     */
+    private static function addAppDevices(Db $db, bool $mysql): void
+    {
+        $pk = $mysql ? 'INT UNSIGNED AUTO_INCREMENT PRIMARY KEY' : 'INTEGER PRIMARY KEY AUTOINCREMENT';
+        $fk = $mysql ? 'INT UNSIGNED' : 'INTEGER';
+        $datetime = $mysql ? 'DATETIME' : 'TEXT';
+        $engine = $mysql ? ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci' : '';
+        self::exec($db, $mysql, [
+            "CREATE TABLE IF NOT EXISTS app_devices (
+                id $pk,
+                member_id $fk NOT NULL,
+                token TEXT NOT NULL,
+                token_hash VARCHAR(64) NOT NULL UNIQUE,
+                platform VARCHAR(20) NOT NULL DEFAULT 'other',
+                failures INTEGER NOT NULL DEFAULT 0,
+                created_at $datetime NOT NULL,
+                last_ok_at $datetime NULL,
+                FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE CASCADE
+            )$engine",
+            'CREATE INDEX ' . ($mysql ? '' : 'IF NOT EXISTS ') . 'app_devices_member ON app_devices (member_id)',
         ]);
     }
 
