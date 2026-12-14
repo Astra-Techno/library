@@ -49,7 +49,7 @@ header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: DENY');
 header('Referrer-Policy: same-origin');
 header("Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self'; font-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
-header('Permissions-Policy: camera=(self), microphone=(), geolocation=()');
+header('Permissions-Policy: camera=(self), microphone=(self), geolocation=()');
 
 // The app may live in a sub-folder, e.g. https://example.com/library/
 // Set 'base_path' in config.php if the automatic guess is wrong.
