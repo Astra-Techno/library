@@ -102,6 +102,8 @@ window.libraryPushToken = {token: token, platform: 'android'}; // set before the
 document.dispatchEvent(new CustomEvent('library:push-token', {detail: {token, platform}}));
 ```
 
+Inside an AppifyWeb24 app this happens by itself: when a member signs in, the page calls `window.SaaS.updateUserIdentity('member-<id>', '', name)` and hands the same id to the library; on sign out it calls `window.SaaS.clearUserIdentity()`. The app is also recognised by `window.SaaS` on the page. To send, set `APPIFY_APP_TOKEN` (the app token from AppifyWeb24) and `APPIFY_USER_FIELD` (the notify API's field that sends to one user) on the server, never in the repo. Without the one-user field nothing is sent, because a notify call without it reaches every phone with the app.
+
 The token is stored for the signed-in member (`app_devices` table). Daily reminders and the "Send a test" button go through `'app_push'` in `config.php`: until you give it a `send` function (see `config.example.php`), tokens are kept and nothing is sent, and the app shows no reminder card.
 
 ### SMS provider
