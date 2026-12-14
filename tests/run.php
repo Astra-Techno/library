@@ -31,6 +31,10 @@ final class T
     public static bool $appPush = false;
     public static array $appSent = [];
     public static array $appAnswer = [];
+    /** 'app_push' config to boot with instead (the AppifyWeb24 sender), and what its notify API was sent. */
+    public static ?array $appConfig = null;
+    public static array $appifyCalls = [];
+    public static int $appifyStatus = 200;
 
     public static function fresh(): void
     {
@@ -51,6 +55,9 @@ final class T
         self::$appPush = false;
         self::$appSent = [];
         self::$appAnswer = [];
+        self::$appConfig = null;
+        self::$appifyCalls = [];
+        self::$appifyStatus = 200;
         self::boot();
     }
 
@@ -69,10 +76,13 @@ final class T
                 self::$pushed[] = ['url' => $url, 'headers' => $headers, 'body' => $body];
                 return self::$pushStatus[$url] ?? 201;
             },
-            'app_push' => self::$appPush ? ['send' => static function (string $token, string $platform, array $message): string {
+            'app_push' => self::$appConfig !== null ? self::$appConfig + ['http' => static function (string $url, array $headers, string $body): array {
+                self::$appifyCalls[] = ['url' => $url, 'headers' => $headers, 'body' => json_decode($body, true)];
+                return [self::$appifyStatus, '{"success":' . (self::$appifyStatus < 300 ? 'true' : 'false') . '}'];
+            }] : (self::$appPush ? ['send' => static function (string $token, string $platform, array $message): string {
                 self::$appSent[] = ['token' => $token, 'platform' => $platform] + $message;
                 return self::$appAnswer[$token] ?? 'ok';
-            }] : [],
+            }] : []),
         ]);
         return self::$app;
     }
@@ -1492,6 +1502,59 @@ $tests['inside the phone app, reminders go through the app\'s own push'] = funct
     T::ok(T::json('/me/app-push/off', ['token' => $token])['ok'] ?? false, 'turned off');
     T::eq(0, T::app()->appPush()->count($other), 'no phones left');
     T::eq(401, (member_sign_in('9840033333', '0000') && true) ? T::json('/me/app-push', ['token' => $token])['status'] : 0, 'must be signed in as a member');
+};
+
+$tests['AppifyWeb24 sends a member\'s reminders to that member only'] = function () {
+    T::$appConfig = ['driver' => 'appifyweb24', 'token' => 'test-app-token'];
+    T::boot();
+    [$m, $b] = member_library();
+    T::app()->settings()->set('site_url', 'https://library.example.com/library');
+    T::app()->settings()->set('push_base', '/library');
+    $lib = T::lib();
+    $lib->lend($m, $b, date('Y-m-d', strtotime('+1 day')), null);
+
+    member_sign_in('9840011111', '1234');
+    T::ok(str_contains(T::req('GET', '/me')->body, 'data-name="Meena Kumari"'), 'the page has the member\'s name for the app');
+    T::ok(T::json('/me/app-push', ['token' => 'member-' . $m, 'platform' => 'android'])['ok'] ?? false, 'the app\'s member id is kept');
+
+    // Without the field that sends to one user, nothing goes out: the plain notify call reaches everyone.
+    T::ok(!T::app()->appPush()->enabled(), 'not on without a one-user field');
+    T::eq(0, T::lib()->pushReminders(), 'no reminder sent');
+    T::eq(0, count(T::$appifyCalls), 'notify API not called');
+    T::ok(!str_contains(T::req('GET', '/me/profile', [], ['user-agent' => APPIFY_UA])->body, 'data-push-app'), 'and the app shows no reminder card');
+
+    T::$appConfig = ['driver' => 'appifyweb24', 'token' => '', 'user_field' => 'user_id'];
+    T::boot();
+    T::ok(!T::app()->appPush()->enabled(), 'not on without the app token either');
+
+    T::$appConfig = ['driver' => 'appifyweb24', 'token' => 'test-app-token', 'user_field' => 'user_id'];
+    T::boot();
+    T::ok(T::app()->appPush()->enabled(), 'on with the token and the one-user field');
+    T::app()->settings()->set('site_url', 'https://library.example.com/library');
+    T::app()->settings()->set('push_base', '/library');
+    T::eq(1, T::lib()->pushReminders(), 'due reminder sent');
+    $call = T::$appifyCalls[0] ?? [];
+    T::eq(\Library\AppPush::APPIFY_ENDPOINT, $call['url'] ?? null, 'to the notify API');
+    T::ok(in_array('X-App-Token: test-app-token', $call['headers'] ?? [], true), 'with the app token header');
+    T::eq('Sivakasi Public Library: Book due back tomorrow', $call['body']['title'] ?? null, 'title');
+    T::ok(($call['body']['body'] ?? '') !== '', 'body');
+    T::eq('https://library.example.com/library/me', $call['body']['url'] ?? null, 'full link to the member\'s books');
+    T::eq('member-' . $m, $call['body']['user_id'] ?? null, 'only to this member');
+
+    // The service turns the app token down: not the phone's fault, keep it.
+    T::$appifyStatus = 401;
+    for ($i = 0; $i < 6; $i++) {
+        T::app()->appPush()->toMember($m, ['title' => 'x', 'body' => 'y']);
+    }
+    T::eq(1, T::app()->appPush()->count($m), 'a wrong app token does not drop members');
+    T::$appifyStatus = 404;
+    for ($i = 0; $i < 5; $i++) {
+        T::app()->appPush()->toMember($m, ['title' => 'x', 'body' => 'y']);
+    }
+    T::eq(0, T::app()->appPush()->count($m), 'a member the app no longer knows is dropped after 5 tries');
+
+    $js = (string) file_get_contents(APP_ROOT . '/public/assets/app.js');
+    T::ok(str_contains($js, 'updateUserIdentity(id') && str_contains($js, 'clearUserIdentity()'), 'pages tell the app who signed in and out');
 };
 
 // ---------------------------------------------------------------- run

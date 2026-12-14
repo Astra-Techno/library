@@ -56,6 +56,10 @@ return [
     // the app. The app hands its token to window.LibraryApp.setPushToken().
     //   'driver' => 'none'  keep tokens, send nothing (until a sender is set)
     //   'driver' => 'log'   write to storage/logs/app-push.log, for testing
+    //   'driver' => 'appifyweb24', 'token' => getenv('APPIFY_APP_TOKEN'), 'user_field' => '...'
+    //       AppifyWeb24's notify API. Keep the token out of this file's copy in git.
+    //       'user_field' is the API's field that sends to one user; without it
+    //       nothing is sent, as the notify call would reach every phone with the app.
     //   'send' => function (string $token, string $platform, array $message): string
     //       send it with your push service; $message has title, body, url, tag;
     //       answer 'ok', 'gone' (app removed, token is dropped) or 'fail'.

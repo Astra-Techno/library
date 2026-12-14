@@ -55,7 +55,7 @@ $topnav = $forMember ? [
 <link rel="stylesheet" href="<?= e(asset('/assets/app.css')) ?>">
 <script src="<?= e(asset('/assets/app.js')) ?>" defer></script>
 </head>
-<body class="<?= $bare ? 'is-bare' : '' ?>" data-who="<?= e($who) ?>"<?= $forMember && $meMember ? ' data-member="' . (int) $meMember['id'] . '"' : '' ?>>
+<body class="<?= $bare ? 'is-bare' : '' ?>" data-who="<?= e($who) ?>"<?= $meMember ? ' data-name="' . e((string) $meMember['name']) . '"' : '' ?><?= $forMember && $meMember ? ' data-member="' . (int) $meMember['id'] . '"' : '' ?>>
 <div id="shell" data-nav="<?= e($nav) ?>">
 <?php if (!$bare): ?>
 <header class="topbar">
