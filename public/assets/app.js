@@ -22,7 +22,9 @@
   const sameOrigin = (url) => { try { return new URL(url, location.href).origin === location.origin; } catch { return false; } };
   const root = document.documentElement;
   const installed = navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
-  const inApp = () => root.classList.contains('in-app');
+  // AppifyWeb24 puts window.SaaS on the page inside its app.
+  const saas = () => (window.SaaS && typeof window.SaaS.updateUserIdentity === 'function' ? window.SaaS : null);
+  const inApp = () => root.classList.contains('in-app') || !!saas();
   const appLike = () => inApp() || installed;
   const store = {
     get(k) { try { return localStorage.getItem(k); } catch { return null; } },
@@ -575,6 +577,7 @@
     }
 
     setupPush();
+    syncSaas();
     if (inApp()) sendAppToken().catch(() => {});
     offlineBar();
     checkWho();
@@ -736,12 +739,47 @@
     store.set(TOKEN_KEY, JSON.stringify({ token, platform }));
     if (!old || old.token !== token) store.del(SENT_KEY);
     // Only the phone app hands over a token: remember that this is the app, for the server too.
-    if (!inApp()) {
-      root.classList.add('in-app');
-      document.cookie = 'library_app=1; Path=/; Max-Age=63072000; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '');
-    }
+    markApp();
     sendAppToken().catch(() => {}).finally(() => { const box = $('[data-push-app]'); if (box) { delete box.dataset.ready; setupPush(); } });
   }
+
+  function markApp() {
+    if (root.classList.contains('in-app')) return;
+    root.classList.add('in-app');
+    document.cookie = 'library_app=1; Path=/; Max-Age=63072000; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '');
+  }
+
+  /*
+   * AppifyWeb24: tell the app who is signed in, so the library's reminders reach only that member
+   * (window.SaaS.updateUserIdentity after sign in, clearUserIdentity after sign out). The same id
+   * is handed to the library as this phone's "token".
+   */
+  const SAAS_KEY = 'library-saas-id';
+  function syncSaas() {
+    const app = saas();
+    if (!app) return;
+    markApp();
+    const who = document.body.dataset.who || '';
+    const id = /^m\d+$/.test(who) ? 'member-' + who.slice(1) : '';
+    const last = store.get(SAAS_KEY);
+    try {
+      if (id && last !== id) {
+        app.updateUserIdentity(id, '', document.body.dataset.name || '');
+        if (typeof app.setUserTags === 'function') app.setUserTags(JSON.stringify(['member']));
+        store.set(SAAS_KEY, id);
+      } else if (!id && last) {
+        if (typeof app.clearUserIdentity === 'function') app.clearUserIdentity();
+        store.del(SAAS_KEY);
+      }
+    } catch { /* the app's bridge failed; try again on the next page */ }
+    if (id) {
+      const t = appToken();
+      if (!t || t.token !== id) setPushToken(id);
+    }
+  }
+  // The app may add window.SaaS a moment after the page loads.
+  window.addEventListener('load', syncSaas);
+  [1500, 4000].forEach((ms) => setTimeout(syncSaas, ms));
 
   window.LibraryApp = Object.freeze({ setPushToken, inApp: () => inApp() });
   document.addEventListener('library:push-token', (e) => { if (e.detail) setPushToken(e.detail.token, e.detail.platform); });

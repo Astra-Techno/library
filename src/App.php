@@ -43,7 +43,7 @@ final class App
         $this->covers = new Covers(self::storeDir($config, 'covers_path', 'covers'), $config['cover_download'] ?? null);
         $this->photos = new Covers(self::storeDir($config, 'photos_path', 'photos'), null, 'a photo of a face');
         $this->push = new Push($this->db, $this->settings, (array) ($config['push'] ?? []), $config['push_transport'] ?? null);
-        $this->appPush = new AppPush($this->db, (array) ($config['app_push'] ?? []));
+        $this->appPush = new AppPush($this->db, (array) ($config['app_push'] ?? []), fn (): string => (string) $this->settings->get('site_url'));
         $this->lib = new Library($this->db, $this->settings, $this->sms, $this->covers, $this->photos, $this->push, $this->appPush);
         $this->router = new Router();
         $this->routes();
