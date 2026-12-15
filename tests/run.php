@@ -1785,7 +1785,7 @@ $tests['the look loads before setup and works offline'] = function () {
     T::eq(200, T::req('GET', '/manifest.webmanifest')->status, 'the manifest loads before setup');
     T::eq(303, T::req('GET', '/books')->status, 'other pages still go to setup');
     $sw = (string) file_get_contents(APP_ROOT . '/public/sw.js');
-    T::ok(str_contains($sw, "const VERSION = 'library-v9'"), 'phones pick up the new cache');
+    T::ok(str_contains($sw, "const VERSION = 'library-v10'"), 'phones pick up the new cache');
     T::ok(str_contains($sw, '/\/brand(\.css$|\/)/'), 'the library\'s look is kept for offline use');
     $js = (string) file_get_contents(APP_ROOT . '/public/assets/app.js');
     T::ok(str_contains($js, 'function syncLook(doc)'), 'a saved look shows without a reload');
@@ -2252,6 +2252,10 @@ $tests['suggestions: every book and member search box has them'] = function () {
     $js = (string) file_get_contents(APP_ROOT . '/public/assets/app.js');
     T::ok(str_contains($js, 'function setupSuggest') && str_contains($js, "'aria-autocomplete', 'list'"), 'the script draws the list and tells screen readers about it');
     T::ok(!preg_match('/\.innerHTML\s*=/', substr($js, (int) strpos($js, 'function setupSuggest'), 9000)), 'suggestions are drawn as text, never as HTML (a title cannot inject anything)');
+    T::ok(str_contains($js, "box.addEventListener('pointerdown', (e) => e.preventDefault())"), 'a finger on a suggestion keeps the cursor in the box (so the page does not reload under the tap)');
+    $live = substr($js, (int) strpos($js, 'never reloads the page by itself'), 900);
+    T::ok($live !== '' && !str_contains($live, "addEventListener('change'"), 'leaving a box with suggestions does not reload the list');
+    T::ok(str_contains($live, 'if (input.value) return;'), 'the list reloads by itself only when the box is emptied');
     $css = (string) file_get_contents(APP_ROOT . '/public/assets/app.css') . file_get_contents(APP_ROOT . '/public/assets/desk.css');
     T::ok(str_contains($css, '.suggest-row') && str_contains($css, 'min-height: 56px') && str_contains($css, '.suggest.is-desk .suggest-row { min-height: 4rem'), 'rows are big enough to tap, bigger on the desk');
 };

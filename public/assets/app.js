@@ -888,7 +888,9 @@
       else if (e.key === 'Enter' && active >= 0 && list[active]) { e.preventDefault(); const a = list[active]; close(); a.click(); }
       else if (e.key === 'Enter') close();
     });
-    // Keep the keyboard up while a suggestion is tapped; close when the person moves on.
+    // Keep the cursor in the box while a suggestion is tapped, by finger or mouse, so the
+    // box never loses focus mid-tap; close when the person moves on.
+    box.addEventListener('pointerdown', (e) => e.preventDefault());
     box.addEventListener('mousedown', (e) => e.preventDefault());
     box.addEventListener('click', (e) => { if (e.target.closest('a.suggest-row')) close(); });
     input.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== input) close(); }, 150));
@@ -911,16 +913,24 @@
     // Suggestions under every book and member search box.
     $$('input[data-suggest]').forEach(setupSuggest);
 
-    // Live search on list pages. A box with suggestions shows them while typing,
-    // and the list below catches up when the person presses Search or leaves the box.
+    // Live search on list pages. A box with suggestions shows them while typing and
+    // never reloads the page by itself: the list below changes only when the person
+    // presses Search, or empties the box to see the whole list again.
     $$('form[data-live] input[type="search"]').forEach((input) => {
       if (input.dataset.suggest) {
-        const start = input.value;
-        input.addEventListener('change', () => {
-          if (input.value === start || navigating) return;
-          const url = new URL(input.form.action, location.href);
-          url.search = new URLSearchParams(new FormData(input.form)).toString();
-          visit(url.toString(), { push: false });
+        if (!input.value) return;
+        input.addEventListener('input', () => {
+          clearTimeout(liveTimer);
+          if (input.value) return;
+          liveTimer = setTimeout(() => {
+            if (input.value || navigating) return;
+            const url = new URL(input.form.action, location.href);
+            url.search = new URLSearchParams(new FormData(input.form)).toString();
+            visit(url.toString(), { push: false }).then(() => {
+              const again = $('form[data-live] input[type="search"]');
+              if (again) again.focus();
+            });
+          }, 350);
         });
         return;
       }
