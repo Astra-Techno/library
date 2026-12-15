@@ -13,7 +13,7 @@ echo partial('partials/head', [
   <label class="search">
     <?= icon('search', 20) ?>
     <span class="sr">Find a book</span>
-    <input type="search" name="q" value="<?= e($q) ?>" placeholder="Title, author or barcode" autocomplete="off" enterkeyhint="search"<?= $isReturn ? ' autofocus' : '' ?>>
+    <input type="search" name="q" value="<?= e($q) ?>" placeholder="Title, author or barcode" autocomplete="off" enterkeyhint="search"<?= $isReturn ? ' autofocus' : '' ?><?= suggest_attrs('books', ['book' => url('/books/{id}')], ['filter' => $filter, 'sheet' => true]) ?>>
     <button type="button" class="scan-btn" data-scan aria-label="Scan a barcode" hidden><?= icon('scan', 20) ?></button>
   </label>
 </form>

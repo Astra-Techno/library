@@ -5,7 +5,7 @@
 <form class="searchbar" method="get" action="<?= e(url('/search')) ?>" role="search">
   <label class="search">
     <?= icon('search', 20) ?><span class="sr">Search books or members</span>
-    <input type="search" name="q" value="<?= e($q) ?>" placeholder="Search books or members" autocomplete="off" enterkeyhint="search" autofocus>
+    <input type="search" name="q" value="<?= e($q) ?>" placeholder="Search books or members" autocomplete="off" enterkeyhint="search" autofocus<?= suggest_attrs('all', ['book' => url('/books/{id}'), 'member' => url('/members/{id}')], ['sheet' => true]) ?>>
     <button type="button" class="scan-btn" data-scan aria-label="Scan a barcode" hidden><?= icon('scan', 20) ?></button>
   </label>
 </form>

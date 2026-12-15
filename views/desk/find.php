@@ -6,7 +6,7 @@
 <form class="d-form" method="get" action="<?= e(url('/desk/find')) ?>" role="search" data-busy>
   <label class="d-field">
     <span class="sr"><?= e(tx('Book title or author')) ?></span>
-    <input id="q" type="search" name="q" value="<?= e($q) ?>" placeholder="<?= e(tx('Book title or author')) ?>" autocomplete="off" enterkeyhint="search"<?= $q === '' ? ' autofocus' : '' ?> required>
+    <input id="q" type="search" name="q" value="<?= e($q) ?>" placeholder="<?= e(tx('Book title or author')) ?>" autocomplete="off" enterkeyhint="search"<?= $q === '' ? ' autofocus' : '' ?> required<?= suggest_attrs('books', ['book' => url('/desk/find/{id}')], ['desk' => true]) ?>>
   </label>
   <div class="d-row">
     <button type="button" class="d-btn d-btn-teal" data-voice="#q" data-listening="<?= e(tx('Listening… say the book name')) ?>" data-fail="<?= e(tx('Voice search does not work on this phone. Please type.')) ?>" hidden><?= icon('mic', 24) ?><span><?= e(tx('Speak')) ?></span></button>

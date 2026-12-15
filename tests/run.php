@@ -1785,7 +1785,7 @@ $tests['the look loads before setup and works offline'] = function () {
     T::eq(200, T::req('GET', '/manifest.webmanifest')->status, 'the manifest loads before setup');
     T::eq(303, T::req('GET', '/books')->status, 'other pages still go to setup');
     $sw = (string) file_get_contents(APP_ROOT . '/public/sw.js');
-    T::ok(str_contains($sw, "const VERSION = 'library-v8'"), 'phones pick up the new cache');
+    T::ok(str_contains($sw, "const VERSION = 'library-v9'"), 'phones pick up the new cache');
     T::ok(str_contains($sw, '/\/brand(\.css$|\/)/'), 'the library\'s look is kept for offline use');
     $js = (string) file_get_contents(APP_ROOT . '/public/assets/app.js');
     T::ok(str_contains($js, 'function syncLook(doc)'), 'a saved look shows without a reload');
@@ -2067,6 +2067,193 @@ $tests['every desk screen renders, with big buttons and no tiny controls'] = fun
     // Members never reach the desk.
     T::req('POST', '/logout');
     T::eq(303, T::req('GET', '/desk/issue')->status, 'signed out goes to sign in');
+};
+
+// ---------------------------------------------------------------- suggestions under the search boxes
+
+/** What the suggestions endpoint answers, as our script asks for it. @return array<string, mixed> */
+function suggest(string $path): array
+{
+    $res = T::req('GET', $path, [], ['accept' => 'application/json', 'x-requested-with' => 'library-app']);
+    return ['status' => $res->status, 'type' => $res->headers['Content-Type'] ?? '', 'cache' => $res->headers['Cache-Control'] ?? ''] + (json_decode($res->body, true) ?: []);
+}
+
+$tests['suggestions: books as staff type, best match first'] = function () {
+    $id = desk_library();
+    $lib = T::boot()->lib();
+    $tamil = $lib->saveBook(['title' => 'பொன்னியின் செல்வன்', 'author' => 'கல்கி', 'barcode' => '2001']);
+    $lib->saveBook(['title' => 'A Selvan Story', 'author' => 'Someone']);
+
+    $r = suggest('/suggest?type=books&q=selvan');
+    T::eq(200, $r['status'], 'the endpoint answers');
+    T::ok(str_contains($r['type'], 'application/json'), 'as JSON');
+    T::ok(str_contains($r['cache'], 'no-store'), 'never kept by the browser (the list changes as books go out)');
+    T::eq(true, $r['ok'], 'ok');
+    T::eq(['A Selvan Story', 'Ponniyin Selvan'], array_column($r['items'], 'title'), 'a title starting with the word comes before one with it in the middle');
+    $first = $r['items'][1];
+    foreach (['kind', 'id', 'title', 'sub', 'badge', 'img', 'letters', 'tone', 'free'] as $k) {
+        T::ok(array_key_exists($k, $first), "each suggestion has $k");
+    }
+    T::eq('book', $first['kind'], 'a book');
+    T::eq($id['b1'], $first['id'], 'with its number, for the link');
+    T::eq('Kalki · T-2', $first['sub'], 'author and shelf under the title');
+    T::eq('shelf', $first['badge']['key'], 'and whether it is on the shelf');
+
+    T::eq([$id['b2']], array_column(suggest('/suggest?type=books&q=1002')['items'], 'id'), 'a typed barcode finds its book');
+    T::eq('Thirukkural', suggest('/suggest?type=books&q=thiru')['items'][0]['title'] ?? null, 'the first letters of a title are enough');
+    T::eq([$id['b1'], $id['b2']], array_column(suggest('/suggest?type=books&q=kalk')['items'], 'id'), 'an author finds their books');
+    T::eq([$tamil], array_column(suggest('/suggest?type=books&q=' . rawurlencode('பொன்'))['items'], 'id'), 'Tamil titles are found as they are typed');
+    T::eq([$tamil], array_column(suggest('/suggest?type=books&q=' . rawurlencode('கல்'))['items'], 'id'), 'and Tamil author names');
+    T::eq([], suggest('/suggest?type=books&q=')['items'], 'nothing typed, nothing suggested');
+    T::eq([], suggest('/suggest?type=books&q=' . rawurlencode('%'))['items'], 'a % sign is a letter, not "match everything"');
+    T::eq([], suggest('/suggest?type=books&q=' . rawurlencode('_'))['items'], 'so is _');
+    T::eq([], suggest('/suggest?type=books&q=zzzz')['items'], 'no match, an empty list');
+
+    for ($i = 1; $i <= 8; $i++) {
+        $lib->saveBook(['title' => "Kadal $i", 'author' => 'Test']);
+    }
+    $r = suggest('/suggest?type=books&q=kadal');
+    T::eq(6, count($r['items']), 'at most six, so the list fits above a phone keyboard');
+    T::eq(true, $r['more'], 'and it says when there are more');
+    T::eq(false, suggest('/suggest?type=books&q=thiru')['more'], 'and when there are not');
+
+    // Out on loan: who has it, and only lent books when returning.
+    $lib->lend($id['asha'], $id['b1'], date('Y-m-d', strtotime('+7 days')), 1);
+    $r = suggest('/suggest?type=books&q=selvan');
+    $out = array_values(array_filter($r['items'], static fn ($b) => $b['id'] === $id['b1']))[0];
+    T::eq('With Asha Kumar', $out['sub'], 'a lent book says who has it');
+    T::eq(false, $out['free'], 'and that it cannot be lent now');
+    T::eq([$id['b1']], array_column(suggest('/suggest?type=books&filter=out&q=selvan')['items'], 'id'), 'the return screens only suggest books that are out');
+    T::eq(2, count(suggest('/suggest?type=books&filter=nonsense&q=selvan')['items']), 'an unknown filter is ignored');
+};
+
+$tests['suggestions: members by name, card or phone'] = function () {
+    $id = desk_library();
+    $lib = T::boot()->lib();
+    $lib->saveMember(['name' => 'Murugan Selvi', 'phone' => '9000000103']);
+    $tamil = $lib->saveMember(['name' => 'முருகன் பாலு', 'phone' => '9000000104']);
+
+    $r = suggest('/suggest?type=members&q=mur');
+    T::eq(['Murugan Selvi', 'Bala Murugan'], array_column($r['items'], 'title'), 'a name starting with the letters comes first, then a second name');
+    T::eq('member', $r['items'][0]['kind'], 'members');
+    T::ok(str_starts_with($r['items'][1]['sub'], 'Card ' . card_of($id['bala'])), 'with the card number under the name');
+    T::eq($id['asha'], suggest('/suggest?type=members&q=' . card_of($id['asha']))['items'][0]['id'] ?? null, 'a card number puts its member first');
+    T::eq([$id['bala']], array_column(suggest('/suggest?type=members&q=00102')['items'], 'id'), 'the last digits of a phone number find the member');
+    T::eq([$tamil], array_column(suggest('/suggest?type=members&q=' . rawurlencode('முரு'))['items'], 'id'), 'Tamil names are found as they are typed');
+    T::ok(!str_contains(json_encode(suggest('/suggest?type=members&q=mur')), 'pin'), 'no PINs or secrets in the answer');
+
+    $lib->setBlocked($id['bala'], true);
+    $bala = array_values(array_filter(suggest('/suggest?type=members&q=bala')['items'], static fn ($m) => $m['id'] === $id['bala']))[0];
+    T::eq('blocked', $bala['badge']['key'] ?? null, 'a blocked member shows it before they are picked');
+    T::eq([$id['bala']], array_column(suggest('/suggest?type=members&filter=blocked&q=a')['items'], 'id'), 'the Members tab filter carries over');
+
+    // Books and members together, for the home search.
+    $r = suggest('/suggest?type=all&q=murugan');
+    T::eq(['member', 'member'], array_column($r['items'], 'kind'), 'all: members when only members match');
+    $r = suggest('/suggest?q=a');
+    T::ok(in_array('book', array_column($r['items'], 'kind'), true) && in_array('member', array_column($r['items'], 'kind'), true), 'all: books and members together');
+    T::ok(count(array_filter($r['items'], static fn ($i) => $i['kind'] === 'book')) <= 3, 'three of each, so one does not crowd out the other');
+};
+
+$tests['suggestions: the desk gets its own words and knows what can be issued'] = function () {
+    $id = desk_library();
+    $lib = T::boot()->lib();
+    $lib->lend($id['asha'], $id['b1'], date('Y-m-d', strtotime('+7 days')), 1);
+    $r = suggest('/suggest?type=books&desk=1&q=kalki');
+    $b1 = array_values(array_filter($r['items'], static fn ($b) => $b['id'] === $id['b1']))[0];
+    T::eq('ISSUED', $b1['badge']['label'], 'the desk badge: AVAILABLE or ISSUED');
+    T::eq('By Kalki · Shelf T-2', $b1['sub'], 'author and shelf in the desk words');
+    T::req('POST', '/desk/lang', ['lang' => 'ta']);
+    $r = suggest('/suggest?type=books&desk=1&q=kalki');
+    $b2 = array_values(array_filter($r['items'], static fn ($b) => $b['id'] === $id['b2']))[0];
+    T::eq(\Library\Desk::t('AVAILABLE'), $b2['badge']['label'], 'in Tamil for staff who picked Tamil');
+    T::ok($b2['badge']['label'] !== 'AVAILABLE', 'not left in English');
+    T::ok(str_contains($b2['sub'], 'ஆசிரியர்'), 'the author line in Tamil too');
+    $m = suggest('/suggest?type=members&desk=1&q=asha')['items'][0];
+    T::eq('அட்டை எண் ' . card_of($id['asha']), $m['sub'], 'members show the card number in the desk words');
+    T::req('POST', '/desk/lang', ['lang' => 'en']);
+
+    // A book kept for one member is free for them, not for anyone else.
+    $hold = $lib->placeHold($id['bala'], $id['b1']);
+    $lib->returnLoan((int) $lib->book($id['b1'])['loan_id'], 1);
+    $for = static fn (int $member) => array_values(array_filter(suggest('/suggest?type=books&desk=1&q=ponniyin&for=' . $member)['items'], static fn ($b) => $b['id'] === $id['b1']))[0]['free'];
+    T::eq(true, $for($id['bala']), 'a held book can be issued to the member it is kept for');
+    T::eq(false, $for($id['asha']), 'but not to someone else');
+};
+
+$tests['suggestions: only for people who may see them'] = function () {
+    [$meena, $book] = member_library();
+    T::$session = [];
+    $r = suggest('/suggest?type=members&q=meena');
+    T::eq(401, $r['status'], 'signed out: no names');
+    T::ok(empty($r['items']), 'and nothing listed');
+
+    member_sign_in('9840011111', '1234');
+    $r = suggest('/suggest?type=members&q=meena');
+    T::eq(403, $r['status'], 'a member cannot search other members');
+    T::ok(!isset($r['items']), 'and gets no list');
+
+    $r = suggest('/me/suggest?q=ponn');
+    T::eq(200, $r['status'], 'a member gets suggestions in Find a book');
+    T::eq([$book], array_column($r['items'], 'id'), 'for books');
+    T::eq('On the shelf', $r['items'][0]['badge']['label'], 'with whether it is on the shelf');
+
+    // Someone else borrows it: the member sees that it is out, never who has it.
+    sign_in('9876543210', '2468');
+    $other = T::boot()->lib()->saveMember(['name' => 'Ravi Shankar', 'phone' => '9840022222']);
+    T::boot()->lib()->lend($other, $book, date('Y-m-d', strtotime('+7 days')), 1);
+    member_sign_in('9840011111', '1234');
+    $res = T::req('GET', '/me/suggest?q=ponn', [], ['accept' => 'application/json']);
+    T::ok(str_contains($res->body, 'Lent out') && !str_contains($res->body, 'Ravi') && !str_contains($res->body, '9840022222'), 'a member sees that a book is lent out, not who has it');
+    T::eq([], json_decode(T::req('GET', '/me/suggest?q=ponn&filter=free', [], ['accept' => 'application/json'])->body, true)['items'], '"On the shelf now" carries over');
+    T::$session = [];
+    T::eq(401, suggest('/me/suggest?q=ponn')['status'], 'signed out: no member suggestions either');
+};
+
+$tests['suggestions: every book and member search box has them'] = function () {
+    $id = desk_library();
+    $has = static function (string $page, string $type, array $picks, string $what) {
+        $body = T::req('GET', $page)->body;
+        T::ok(str_contains($body, 'data-suggest="' . $type . '"'), "$what: suggests $type");
+        foreach ($picks as $kind => $href) {
+            T::ok(str_contains($body, 'data-pick-' . $kind . '="' . e($href) . '"'), "$what: a picked $kind goes to $href");
+        }
+        T::ok(str_contains($body, 'role="search"') || str_contains($body, 'class="d-form"') || str_contains($body, 'class="searchbar"'), "$what: inside its search form, which still works without them");
+        return $body;
+    };
+    $has('/', 'all', ['book' => '/books/{id}', 'member' => '/members/{id}'], 'home search');
+    $has('/search?q=zz', 'all', ['book' => '/books/{id}', 'member' => '/members/{id}'], 'search page');
+    $books = $has('/books', 'books', ['book' => '/books/{id}'], 'Books tab');
+    T::ok(str_contains($books, 'data-suggest-sheet="1"'), 'Books tab: a picked book opens in the sheet, like a row');
+    T::ok(str_contains($has('/books?filter=out', 'books', [], 'Take a book back'), 'data-suggest-filter="out"'), 'Take a book back: only books that are out');
+    $has('/members', 'members', ['member' => '/members/{id}'], 'Members tab');
+    T::ok(str_contains(T::req('GET', '/members?filter=late')->body, 'data-suggest-filter="late"'), 'Members tab: the filter carries over');
+    $has('/lend', 'members', ['member' => '/lend?member=%7Bid%7D'], 'Lend: who is borrowing');
+    $lend = $has('/lend?member=' . $id['asha'], 'books', ['book' => '/lend?book=%7Bid%7D&member=' . $id['asha']], 'Lend: which book');
+    T::ok(str_contains($lend, 'data-suggest-free="1"') && str_contains($lend, 'data-suggest-for="' . $id['asha'] . '"'), 'Lend: books that are out are shown but cannot be picked');
+    $has('/desk/find', 'books', ['book' => '/desk/find/{id}'], 'desk Find book');
+    $has('/desk/issue', 'members', ['member' => '/desk/issue/books?member=%7Bid%7D'], 'desk Issue, step 1');
+    $issue = $has('/desk/issue/books?member=' . $id['bala'], 'books', ['book' => '/desk/issue/add?member=' . $id['bala'] . '&book=%7Bid%7D'], 'desk Issue, step 2');
+    T::ok(str_contains($issue, 'data-suggest-free="1"') && str_contains($issue, 'data-suggest-desk="1"'), 'desk Issue: issued books cannot be picked, desk sizes');
+    T::ok(str_contains($has('/desk/return', 'books', ['book' => '/desk/return/confirm?book=%7Bid%7D'], 'desk Return'), 'data-suggest-filter="out"'), 'desk Return: only books that are out');
+    $has('/desk/members/search', 'members', ['member' => '/desk/members/{id}'], 'desk Search member');
+
+    T::req('POST', '/desk/lang', ['lang' => 'ta']);
+    $ta = T::req('GET', '/desk/find')->body;
+    T::ok(str_contains($ta, 'data-suggest-more="எல்லா முடிவுகளையும் காண்க"') && str_contains($ta, 'data-suggest-none="இன்னும்'), 'desk: the list speaks Tamil too');
+    T::req('POST', '/desk/lang', ['lang' => 'en']);
+
+    T::req('POST', '/logout');
+    T::boot()->lib()->setMemberPin($id['asha'], '1234');
+    member_sign_in(card_of($id['asha']), '1234');
+    $me = T::req('GET', '/me/books')->body;
+    T::ok(str_contains($me, 'data-suggest="books"') && str_contains($me, 'data-suggest-url="/me/suggest"') && str_contains($me, 'data-pick-book="/me/books/{id}"'), 'a member\'s Find a book has them, from their own list');
+
+    $js = (string) file_get_contents(APP_ROOT . '/public/assets/app.js');
+    T::ok(str_contains($js, 'function setupSuggest') && str_contains($js, "'aria-autocomplete', 'list'"), 'the script draws the list and tells screen readers about it');
+    T::ok(!preg_match('/\.innerHTML\s*=/', substr($js, (int) strpos($js, 'function setupSuggest'), 9000)), 'suggestions are drawn as text, never as HTML (a title cannot inject anything)');
+    $css = (string) file_get_contents(APP_ROOT . '/public/assets/app.css') . file_get_contents(APP_ROOT . '/public/assets/desk.css');
+    T::ok(str_contains($css, '.suggest-row') && str_contains($css, 'min-height: 56px') && str_contains($css, '.suggest.is-desk .suggest-row { min-height: 4rem'), 'rows are big enough to tap, bigger on the desk');
 };
 
 // ---------------------------------------------------------------- run

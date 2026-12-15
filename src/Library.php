@@ -1359,6 +1359,47 @@ final class Library
 
     /* --------------------------------------------------------------- Search */
 
+    /**
+     * Books for the suggestions under a search box, best match first: an exact
+     * barcode or ISBN, then titles that start with the words typed, then titles
+     * with a word that starts with them, then the rest (author, shelf, middle of a word).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function suggestBooks(string $q, string $filter = 'all', int $limit = 6): array
+    {
+        $q = trim($q);
+        if ($q === '') {
+            return [];
+        }
+        [$where, $params] = $this->bookWhere($filter, $q);
+        $params += ['s_exact' => $q, 's_exact2' => $q, 's_pre' => Db::prefix($q), 's_word' => '% ' . Db::prefix($q), 's_apre' => Db::prefix($q)];
+        $order = "CASE WHEN b.barcode = :s_exact OR b.isbn = :s_exact2 THEN 0 WHEN b.title LIKE :s_pre ESCAPE '!' THEN 1"
+            . " WHEN b.title LIKE :s_word ESCAPE '!' THEN 2 WHEN b.author LIKE :s_apre ESCAPE '!' THEN 3 ELSE 4 END, b.title ASC, b.id ASC";
+        return $this->db->all(self::BOOK_SELECT . " WHERE $where ORDER BY $order LIMIT " . max(1, $limit), $params);
+    }
+
+    /**
+     * Members for the suggestions under a search box, best match first: their
+     * exact card number, then names that start with the words typed, then names
+     * with a word that starts with them, then the rest (phone, part of a card number).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function suggestMembers(string $q, string $filter = 'all', int $limit = 6): array
+    {
+        $q = trim($q);
+        if ($q === '') {
+            return [];
+        }
+        [$where, $params] = $this->memberWhere($filter, $q);
+        $params += ['s_card' => $q, 's_pre' => Db::prefix($q), 's_word' => '% ' . Db::prefix($q)];
+        $sql = 'SELECT * FROM (' . $this->memberSelect() . ") x WHERE $where ORDER BY"
+            . " CASE WHEN card_no = :s_card THEN 0 WHEN name LIKE :s_pre ESCAPE '!' THEN 1 WHEN name LIKE :s_word ESCAPE '!' THEN 2 ELSE 3 END,"
+            . " CASE WHEN status = 'inactive' THEN 1 ELSE 0 END, name ASC, id ASC LIMIT " . max(1, $limit);
+        return $this->db->all($sql, $params);
+    }
+
     /** @return array{books: list<array<string, mixed>>, members: list<array<string, mixed>>} */
     public function search(string $q, int $limit = 8): array
     {

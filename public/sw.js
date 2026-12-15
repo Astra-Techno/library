@@ -5,7 +5,7 @@
    icons are cached, with the app's own fonts and the library's colour and logo;
    any other page shows a friendly offline page.
    It also shows the library's reminders (web push) and opens the app when one is tapped. */
-const VERSION = 'library-v8';
+const VERSION = 'library-v9';
 const PAGES = 'library-pages';
 const MAX_PAGES = 60;
 const SCOPE = self.registration.scope; // ends with '/'

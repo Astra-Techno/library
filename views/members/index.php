@@ -11,7 +11,7 @@ echo partial('partials/head', [
   <label class="search">
     <?= icon('search', 20) ?>
     <span class="sr">Find a member</span>
-    <input type="search" name="q" value="<?= e($q) ?>" placeholder="Name, phone or card number" autocomplete="off" enterkeyhint="search">
+    <input type="search" name="q" value="<?= e($q) ?>" placeholder="Name, phone or card number" autocomplete="off" enterkeyhint="search"<?= suggest_attrs('members', ['member' => url('/members/{id}')], ['filter' => $filter]) ?>>
   </label>
 </form>
 

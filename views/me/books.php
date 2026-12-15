@@ -13,7 +13,7 @@ $base = ['q' => $q !== '' ? $q : null];
   <label class="search">
     <?= icon('search', 20) ?>
     <span class="sr">Search by title or author</span>
-    <input type="search" name="q" value="<?= e($q) ?>" placeholder="Title or author" autocomplete="off" enterkeyhint="search">
+    <input type="search" name="q" value="<?= e($q) ?>" placeholder="Title or author" autocomplete="off" enterkeyhint="search"<?= suggest_attrs('books', ['book' => url('/me/books/{id}')], ['url' => url('/me/suggest'), 'filter' => $filter]) ?>>
   </label>
   <?php if ($filter !== 'all'): ?><input type="hidden" name="filter" value="<?= e($filter) ?>"><?php endif; ?>
   <button type="submit" class="btn btn-dark only-wide">Search</button>

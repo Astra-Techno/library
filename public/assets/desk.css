@@ -127,6 +127,14 @@ html.d-text-big { font-size: 115%; }
 .d-field input::placeholder { color: var(--muted); font-weight: 400; font-size: 1rem; }
 .d-field input:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 4px rgba(var(--primary-rgb), .18); }
 
+/* Suggestions under the box: big rows, easy to tap, long Tamil titles wrap */
+.suggest.is-desk { padding: .5rem; }
+.suggest.is-desk .suggest-row { min-height: 4rem; padding: .625rem .75rem; }
+.suggest.is-desk .suggest-title { font-size: 1.0625rem; font-weight: 700; white-space: normal; overflow-wrap: anywhere; }
+.suggest.is-desk .suggest-sub { font-size: .9375rem; white-space: normal; }
+.suggest.is-desk .suggest-none { font-size: 1rem; }
+.suggest.is-desk .suggest-all { min-height: 3.5rem; font-size: 1.0625rem; }
+
 /* ------------------------------------------------------------ Cards, people and books */
 .d-card { background: var(--surface); border-radius: var(--radius); padding: 1rem 1.125rem; border: 1px solid var(--line); box-shadow: var(--shadow-sm); }
 .d-card-teal { background: var(--primary-soft); border-color: transparent; box-shadow: none; }

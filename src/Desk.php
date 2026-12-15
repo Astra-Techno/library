@@ -54,6 +54,9 @@ final class Desk
         'No member found for "%s".' => '"%s" என்ற உறுப்பினர் கிடைக்கவில்லை.',
         'No book found for "%s".' => '"%s" என்ற புத்தகம் கிடைக்கவில்லை.',
         'Please type something first.' => 'முதலில் எதையாவது தட்டச்சு செய்யவும்.',
+        'See all results' => 'எல்லா முடிவுகளையும் காண்க',
+        'Nothing matches yet. Keep typing.' => 'இன்னும் எதுவும் பொருந்தவில்லை. தொடர்ந்து தட்டச்சு செய்யவும்.',
+        'Suggestions' => 'பரிந்துரைகள்',
 
         // Issue
         'Books to issue' => 'வழங்க வேண்டிய புத்தகங்கள்',

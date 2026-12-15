@@ -38,7 +38,7 @@ $actions = [
   <label class="search">
     <?= icon('search', 20) ?>
     <span class="sr">Search books or members</span>
-    <input type="search" name="q" placeholder="Search books or members" autocomplete="off" enterkeyhint="search">
+    <input type="search" name="q" placeholder="Search books or members" autocomplete="off" enterkeyhint="search"<?= suggest_attrs('all', ['book' => url('/books/{id}'), 'member' => url('/members/{id}')], ['sheet' => true]) ?>>
     <button type="button" class="scan-btn" data-scan aria-label="Scan a barcode" hidden><?= icon('scan', 20) ?></button>
   </label>
   <button type="submit" class="btn btn-dark only-wide">Search</button>
