@@ -134,4 +134,10 @@ final class Db
     {
         return '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $term) . '%';
     }
+
+    /** A LIKE pattern for text that starts with $term (use with ESCAPE '!'). */
+    public static function prefix(string $term): string
+    {
+        return str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $term) . '%';
+    }
 }

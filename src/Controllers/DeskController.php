@@ -81,6 +81,7 @@ final class DeskController extends Controller
             'numeric' => true,
             'memberHits' => $hits,
             'more' => $more,
+            'suggest' => 'members',
             'pickUrl' => fn (array $m) => url('/desk/issue/books', ['member' => $m['id'], 'books' => $this->ids($books)]),
             'back' => url('/'),
         ], $error ? 422 : 200);
@@ -144,6 +145,8 @@ final class DeskController extends Controller
             'picked' => $picked,
             'bookHits' => $hits,
             'more' => $more,
+            'suggest' => 'books',
+            'suggestOpts' => ['free' => true, 'for' => $member['id']],
             'pickUrl' => fn (array $b) => url('/desk/issue/add', ['member' => $member['id'], 'books' => $this->ids($books), 'book' => $b['id']]),
             'dropUrl' => fn (int $id) => url('/desk/issue/books', ['member' => $member['id'], 'books' => $this->ids($books), 'drop' => $id]),
             'next' => $picked ? url('/desk/issue/confirm', ['member' => $member['id'], 'books' => $this->ids($books)]) : null,
@@ -294,6 +297,8 @@ final class DeskController extends Controller
             'numeric' => false,
             'bookHits' => $hits,
             'more' => $more,
+            'suggest' => 'books',
+            'suggestOpts' => ['filter' => 'out'],
             'pickUrl' => fn (array $b) => url('/desk/return/confirm', ['book' => $b['id']]),
             'back' => url('/'),
         ], $error ? 422 : 200);
@@ -414,6 +419,7 @@ final class DeskController extends Controller
             'numeric' => false,
             'memberHits' => $hits,
             'more' => $more,
+            'suggest' => 'members',
             'pickUrl' => fn (array $m) => url('/desk/members/' . $m['id']),
             'back' => url('/desk/members'),
         ], $error ? 422 : 200);

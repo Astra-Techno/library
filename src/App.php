@@ -14,6 +14,7 @@ use Library\Controllers\LendController;
 use Library\Controllers\MeController;
 use Library\Controllers\MemberController;
 use Library\Controllers\SettingsController;
+use Library\Controllers\SuggestController;
 
 /** Wires everything together and turns a Request into a Response. */
 final class App
@@ -112,6 +113,7 @@ final class App
         $mine = new MeController($this);
         $look = new BrandController($this);
         $desk = new DeskController($this);
+        $suggest = new SuggestController($this);
 
         $r->get('/setup', [$auth, 'setupForm']);
         $r->post('/setup', [$auth, 'setup']);
@@ -152,6 +154,8 @@ final class App
         $r->get('/desk/members/{id}', [$desk, 'member']);
         $r->get('/desk/members/{id}/added', [$desk, 'memberAdded']);
         $r->get('/search', [$home, 'search']);
+        // Suggestions under every book and member search box, as the person types.
+        $r->get('/suggest', [$suggest, 'staff']);
         $r->get('/late', [$home, 'late']);
         $r->get('/how-it-works', [$home, 'help']);
 
@@ -192,6 +196,7 @@ final class App
         $r->get('/me', [$mine, 'home']);
         $r->get('/me/history', [$mine, 'history']);
         $r->get('/me/books', [$mine, 'books']);
+        $r->get('/me/suggest', [$suggest, 'forMember']);
         $r->get('/me/books/{id}', [$mine, 'book']);
         $r->post('/me/books/{id}/hold', [$mine, 'hold']);
         $r->post('/me/holds/{id}/cancel', [$mine, 'cancelHold']);

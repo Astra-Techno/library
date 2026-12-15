@@ -7,6 +7,8 @@
  * @var array|null $member @var int|null $room @var array|null $picked
  * @var array|null $memberHits @var array|null $bookHits @var bool|null $more
  * @var callable $pickUrl @var callable|null $dropUrl @var string|null $next
+ * @var string|null $suggest  'books' or 'members': suggestions under the box as staff type
+ * @var array|null $suggestOpts  more for the suggestions (filter, free, for)
  */
 $picked = $picked ?? [];
 $memberHits = $memberHits ?? [];
@@ -44,7 +46,7 @@ $bookHits = $bookHits ?? [];
   <?php endforeach; ?>
   <label class="d-field">
     <span class="sr"><?= e($placeholder) ?></span>
-    <input id="q" type="search" name="q" value="<?= e($error ? $q : '') ?>" placeholder="<?= e($placeholder) ?>" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" autofocus required>
+    <input id="q" type="search" name="q" value="<?= e($error ? $q : '') ?>" placeholder="<?= e($placeholder) ?>" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" autofocus required<?= !empty($suggest) ? suggest_attrs($suggest, [$suggest === 'members' ? 'member' : 'book' => $pickUrl(['id' => '{id}'])], ['desk' => true] + ($suggestOpts ?? [])) : '' ?>>
   </label>
   <div class="d-row">
     <button type="button" class="d-btn d-btn-teal" data-scan="#q" data-fail="<?= e(tx('Could not open the camera. Please type the number.')) ?>" hidden><?= icon('scan', 24) ?><span><?= e(tx('Scan with camera')) ?></span></button>

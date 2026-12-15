@@ -5,7 +5,7 @@
  *  - book details open in a bottom sheet
  *  - swipe a lent book left to mark it returned
  *  - barcode scanning with the camera where the browser supports it
- *  - toasts with Undo, confirm prompts, live search, offline app shell
+ *  - toasts with Undo, confirm prompts, live search, suggestions under search boxes, offline app shell
  *  - book and profile photos are shrunk on the phone before upload (small and quick)
  *  - members turn on free reminders on their phone (web push, or the phone app's own push)
  *  - inside a phone app (AppifyWeb24 and similar): Android back closes sheets, pull to refresh,
@@ -703,6 +703,199 @@
     if ($('#page .d-result.is-ok')) buzz([40, 60, 40]);
   }
 
+  /* ------------------------------------------------------------ Suggestions as you type */
+
+  // Search boxes with data-suggest show a short list of matching books or members under the box.
+  // Tapping one goes straight to it (data-pick-book / data-pick-member, with {id} for its number);
+  // pressing Search still shows the full results, as before.
+  const suggestCache = new Map();
+  let suggestSeq = 0;
+
+  function setupSuggest(input) {
+    if (input.dataset.suggestOn) return;
+    input.dataset.suggestOn = '1';
+    const form = input.form;
+    const field = input.closest('.search, .d-field') || input;
+    const id = 'suggest-' + (++suggestSeq);
+    const box = document.createElement('ul');
+    box.className = 'suggest' + (input.dataset.suggestDesk ? ' is-desk' : '');
+    box.id = id;
+    box.setAttribute('role', 'listbox');
+    box.setAttribute('aria-label', input.dataset.suggestLabel || 'Suggestions');
+    box.hidden = true;
+    (form || field.parentNode).classList.add('has-suggest');
+    field.insertAdjacentElement('afterend', box);
+    input.setAttribute('role', 'combobox');
+    input.setAttribute('aria-autocomplete', 'list');
+    input.setAttribute('aria-controls', id);
+    input.setAttribute('aria-expanded', 'false');
+
+    let timer = null;
+    let ctl = null;
+    let active = -1;
+    let shownFor = '';
+
+    const rows = () => $$('[role="option"]:not([aria-disabled="true"])', box);
+    const place = () => {
+      // Line the list up with the box itself (the Search button may sit beside it).
+      box.style.top = (field.offsetTop + field.offsetHeight + 6) + 'px';
+      box.style.left = field.offsetLeft + 'px';
+      box.style.width = field.offsetWidth + 'px';
+    };
+    const close = () => {
+      box.hidden = true;
+      active = -1;
+      input.setAttribute('aria-expanded', 'false');
+      input.removeAttribute('aria-activedescendant');
+    };
+    const mark = (i) => {
+      const list = rows();
+      list.forEach((r, n) => r.classList.toggle('is-active', n === i));
+      active = i;
+      if (list[i]) {
+        input.setAttribute('aria-activedescendant', list[i].id);
+        list[i].scrollIntoView({ block: 'nearest' });
+      } else input.removeAttribute('aria-activedescendant');
+    };
+    const pickUrl = (item) => {
+      const tpl = input.dataset[item.kind === 'member' ? 'pickMember' : 'pickBook'] || '';
+      return tpl.replace(/\{id\}|%7Bid%7D/gi, String(item.id));
+    };
+
+    // The words typed, in bold, wherever they appear in the name. Text only, never HTML.
+    function highlight(el, text, q) {
+      const at = q ? text.toLocaleLowerCase().indexOf(q.toLocaleLowerCase()) : -1;
+      if (at < 0) { el.textContent = text; return; }
+      const b = document.createElement('b');
+      b.textContent = text.slice(at, at + q.length);
+      el.append(text.slice(0, at), b, text.slice(at + q.length));
+    }
+
+    function render(data, q) {
+      box.replaceChildren();
+      active = -1;
+      const items = data.items || [];
+      if (!items.length) {
+        const li = document.createElement('li');
+        li.className = 'suggest-none';
+        li.textContent = input.dataset.suggestNone || 'Nothing matches yet. Keep typing.';
+        box.append(li);
+      }
+      const onlyFree = !!input.dataset.suggestFree;
+      items.forEach((item, n) => {
+        const li = document.createElement('li');
+        const usable = !onlyFree || item.free;
+        const row = document.createElement(usable ? 'a' : 'div');
+        row.className = 'suggest-row' + (usable ? '' : ' is-disabled');
+        row.id = id + '-' + n;
+        row.setAttribute('role', 'option');
+        if (usable) {
+          row.href = pickUrl(item);
+          if (item.kind === 'book' && input.dataset.suggestSheet) row.setAttribute('data-sheet', '');
+        } else row.setAttribute('aria-disabled', 'true');
+        let pic;
+        if (item.img) {
+          pic = document.createElement('img');
+          pic.src = item.img; pic.alt = ''; pic.loading = 'lazy'; pic.decoding = 'async';
+          pic.className = item.kind === 'member' ? 'avatar avatar-img' : 'cover cover-img';
+        } else {
+          pic = document.createElement('span');
+          pic.className = (item.kind === 'member' ? 'avatar' : 'cover') + ' tone-' + (item.tone || 'slate');
+          pic.setAttribute('aria-hidden', 'true');
+          pic.textContent = item.letters || '?';
+        }
+        const main = document.createElement('span');
+        main.className = 'suggest-main';
+        const title = document.createElement('span');
+        title.className = 'suggest-title';
+        highlight(title, item.title || '', q);
+        main.append(title);
+        if (item.sub) {
+          const sub = document.createElement('span');
+          sub.className = 'suggest-sub';
+          highlight(sub, item.sub, q);
+          main.append(sub);
+        }
+        row.append(pic, main);
+        if (item.badge && item.badge.label) {
+          const badge = document.createElement('span');
+          badge.className = (input.dataset.suggestDesk ? 'd-status' : 'badge') + ' is-' + item.badge.key;
+          badge.textContent = item.badge.label;
+          row.append(badge);
+        }
+        li.append(row);
+        box.append(li);
+      });
+      if (data.more && form) {
+        const li = document.createElement('li');
+        const all = document.createElement('button');
+        all.type = 'button';
+        all.className = 'suggest-all';
+        all.textContent = input.dataset.suggestMore || 'See all results';
+        all.addEventListener('click', () => { close(); form.requestSubmit ? form.requestSubmit() : form.submit(); });
+        li.append(all);
+        box.append(li);
+      }
+      place();
+      box.hidden = false;
+      shownFor = q;
+      input.setAttribute('aria-expanded', 'true');
+    }
+
+    async function look() {
+      const q = input.value.trim();
+      if (!q) { close(); shownFor = ''; return; }
+      const url = new URL(input.dataset.suggestUrl || (base + '/suggest'), location.href);
+      url.searchParams.set('q', q);
+      url.searchParams.set('type', input.dataset.suggest || 'all');
+      for (const [k, attr] of [['filter', 'suggestFilter'], ['for', 'suggestFor'], ['desk', 'suggestDesk']]) {
+        if (input.dataset[attr]) url.searchParams.set(k, input.dataset[attr]);
+      }
+      const key = url.toString();
+      if (suggestCache.has(key)) { render(suggestCache.get(key), q); return; }
+      if (ctl) ctl.abort();
+      ctl = new AbortController();
+      try {
+        const res = await fetch(key, {
+          signal: ctl.signal, credentials: 'same-origin',
+          headers: { Accept: 'application/json', 'X-Requested-With': 'library-app' },
+        });
+        if (!res.ok) { close(); return; }
+        const data = await res.json();
+        if (suggestCache.size > 60) suggestCache.delete(suggestCache.keys().next().value);
+        suggestCache.set(key, data);
+        // Only show it if the box still says the same thing.
+        if (input.value.trim() === q && document.activeElement === input) render(data, q);
+      } catch {
+        // No connection or a newer word typed: leave the box as it is. Search still works.
+      }
+    }
+
+    input.addEventListener('input', () => {
+      clearTimeout(timer);
+      if (!input.value.trim()) { close(); shownFor = ''; return; }
+      timer = setTimeout(look, 160);
+    });
+    input.addEventListener('focus', () => {
+      if (input.value.trim() && input.value.trim() === shownFor && box.children.length) { place(); box.hidden = false; input.setAttribute('aria-expanded', 'true'); }
+    });
+    input.addEventListener('keydown', (e) => {
+      if (box.hidden) return;
+      const list = rows();
+      if (e.key === 'ArrowDown') { e.preventDefault(); mark(Math.min(list.length - 1, active + 1)); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); mark(Math.max(-1, active - 1)); }
+      else if (e.key === 'Escape') { e.preventDefault(); close(); }
+      else if (e.key === 'Enter' && active >= 0 && list[active]) { e.preventDefault(); const a = list[active]; close(); a.click(); }
+      else if (e.key === 'Enter') close();
+    });
+    // Keep the keyboard up while a suggestion is tapped; close when the person moves on.
+    box.addEventListener('mousedown', (e) => e.preventDefault());
+    box.addEventListener('click', (e) => { if (e.target.closest('a.suggest-row')) close(); });
+    input.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== input) close(); }, 150));
+    window.addEventListener('resize', () => { if (!box.hidden) place(); });
+    if (form) form.addEventListener('submit', close);
+  }
+
   /* ------------------------------------------------------------ Per-page setup */
 
   let liveTimer = null;
@@ -715,8 +908,22 @@
     const t = $('[data-toast]');
     if (t) armToast(t, t.querySelector('[data-undo]') ? 10000 : 4000);
 
-    // Live search on list pages.
+    // Suggestions under every book and member search box.
+    $$('input[data-suggest]').forEach(setupSuggest);
+
+    // Live search on list pages. A box with suggestions shows them while typing,
+    // and the list below catches up when the person presses Search or leaves the box.
     $$('form[data-live] input[type="search"]').forEach((input) => {
+      if (input.dataset.suggest) {
+        const start = input.value;
+        input.addEventListener('change', () => {
+          if (input.value === start || navigating) return;
+          const url = new URL(input.form.action, location.href);
+          url.search = new URLSearchParams(new FormData(input.form)).toString();
+          visit(url.toString(), { push: false });
+        });
+        return;
+      }
       input.addEventListener('input', () => {
         clearTimeout(liveTimer);
         liveTimer = setTimeout(() => {

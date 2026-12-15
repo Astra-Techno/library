@@ -670,6 +670,32 @@ button, .btn, .tabbar, .topnav, .fab, .chip, .chips, .tile, .stats, a.row, .row,
 .offline-bar { background: var(--amber-soft); color: var(--amber); border-radius: 12px; padding: 10px 14px; font-size: 15px; font-weight: 600; }
 
 /* ------------------------------------------------------------ Dark mode, following the phone */
+/* Suggestions under a search box, as the person types */
+.has-suggest { position: relative; }
+.suggest {
+  position: absolute; z-index: 30; margin: 0; padding: 6px; list-style: none;
+  max-height: min(60vh, 26rem); overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+  background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius-sm);
+  box-shadow: 0 12px 32px rgba(17, 24, 39, .16);
+}
+.suggest[hidden] { display: none; }
+.suggest-row {
+  display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 10px;
+  border-radius: 12px; color: var(--text); text-decoration: none; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.suggest-row:hover, .suggest-row:active, .suggest-row.is-active { background: var(--primary-soft); }
+.suggest-row.is-disabled { opacity: .55; cursor: default; background: none; }
+.suggest-main { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; gap: 1px; }
+.suggest-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.suggest-sub { font-size: 14px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.suggest b { font-weight: 800; color: var(--primary-ink); }
+.suggest .badge, .suggest .d-status { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.suggest-none { padding: 14px 12px; color: var(--muted); font-size: 15px; }
+.suggest-all {
+  width: 100%; min-height: 48px; margin-top: 4px; border: 0; border-radius: 12px;
+  background: var(--field); color: var(--primary-ink); font: inherit; font-weight: 700; cursor: pointer;
+}
+
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #101416;

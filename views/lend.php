@@ -38,7 +38,7 @@ $ready = $member && !$memberProblem && $book && empty($book['loan_id']) && !$hel
         <?php if ($back): ?><input type="hidden" name="back" value="<?= e($back) ?>"><?php endif; ?>
         <label class="search">
           <?= icon('search', 20) ?><span class="sr">Member name, phone or card number</span>
-          <input type="search" name="mq" value="<?= e($mq) ?>" placeholder="Member name, phone or card number" autocomplete="off" enterkeyhint="search"<?= $mq === '' ? ' autofocus' : '' ?>>
+          <input type="search" name="mq" value="<?= e($mq) ?>" placeholder="Member name, phone or card number" autocomplete="off" enterkeyhint="search"<?= $mq === '' ? ' autofocus' : '' ?><?= suggest_attrs('members', ['member' => $keep(['member' => '{id}', 'mq' => null])]) ?>>
           <button type="button" class="scan-btn" data-scan aria-label="Scan the member's card" hidden><?= icon('scan', 20) ?></button>
         </label>
         <button class="btn btn-dark" type="submit">Find</button>
@@ -77,7 +77,7 @@ $ready = $member && !$memberProblem && $book && empty($book['loan_id']) && !$hel
         <?php if ($back): ?><input type="hidden" name="back" value="<?= e($back) ?>"><?php endif; ?>
         <label class="search">
           <?= icon('search', 20) ?><span class="sr">Book title, author, or barcode</span>
-          <input type="search" name="bq" value="<?= e($bq) ?>" placeholder="Title, author, or scan the barcode" autocomplete="off" enterkeyhint="search"<?= $member && $bq === '' ? ' autofocus' : '' ?>>
+          <input type="search" name="bq" value="<?= e($bq) ?>" placeholder="Title, author, or scan the barcode" autocomplete="off" enterkeyhint="search"<?= $member && $bq === '' ? ' autofocus' : '' ?><?= suggest_attrs('books', ['book' => $keep(['book' => '{id}', 'bq' => null])], ['free' => true, 'for' => $member['id'] ?? null]) ?>>
           <button type="button" class="scan-btn" data-scan aria-label="Scan the barcode" hidden><?= icon('scan', 20) ?></button>
         </label>
         <button class="btn btn-dark" type="submit">Find</button>

@@ -206,3 +206,38 @@ function tx(string $en, mixed ...$args): string
 {
     return \Library\Desk::t($en, ...$args);
 }
+
+/**
+ * The attributes that give a search box suggestions as the person types (app.js reads them).
+ *
+ * @param string $type  books, members or all
+ * @param array<string, string> $pick  where a picked 'book' or 'member' goes, with {id} for its number
+ * @param array<string, mixed> $opts  filter, for (the member being served), free (only free books can be picked),
+ *                                    sheet (books open in the bottom sheet), desk (desk words and sizes), url
+ */
+function suggest_attrs(string $type, array $pick, array $opts = []): string
+{
+    $desk = !empty($opts['desk']);
+    $attrs = [
+        'data-suggest' => $type,
+        'data-suggest-url' => (string) ($opts['url'] ?? url('/suggest')),
+        'data-suggest-filter' => ($opts['filter'] ?? 'all') !== 'all' ? (string) $opts['filter'] : null,
+        'data-suggest-for' => !empty($opts['for']) ? (string) (int) $opts['for'] : null,
+        'data-suggest-free' => !empty($opts['free']) ? '1' : null,
+        'data-suggest-sheet' => !empty($opts['sheet']) ? '1' : null,
+        'data-suggest-desk' => $desk ? '1' : null,
+        'data-suggest-more' => $desk ? tx('See all results') : 'See all results',
+        'data-suggest-none' => $desk ? tx('Nothing matches yet. Keep typing.') : 'Nothing matches yet. Keep typing.',
+        'data-suggest-label' => $desk ? tx('Suggestions') : 'Suggestions',
+    ];
+    foreach ($pick as $kind => $href) {
+        $attrs['data-pick-' . $kind] = $href;
+    }
+    $out = '';
+    foreach ($attrs as $k => $v) {
+        if ($v !== null && $v !== '') {
+            $out .= ' ' . $k . '="' . e($v) . '"';
+        }
+    }
+    return $out;
+}
