@@ -21,6 +21,6 @@
 <form method="post" action="<?= e(url('/desk/return')) ?>" data-busy>
   <?= csrf_field() ?>
   <input type="hidden" name="loan" value="<?= (int) $book['loan_id'] ?>">
-  <button type="submit" class="d-btn d-btn-teal d-btn-xl"><?= icon('check', 36) ?><span><?= e(tx('Confirm return')) ?></span></button>
+  <button type="submit" class="d-btn d-btn-teal d-btn-xl"><?= icon('check', 24) ?><span><?= e(tx('Confirm return')) ?></span></button>
 </form>
-<a class="d-btn d-btn-outline" href="<?= e(url('/')) ?>"><?= icon('x', 32) ?><span><?= e(tx('Cancel')) ?></span></a>
+<a class="d-btn d-btn-outline" href="<?= e(url('/')) ?>"><?= icon('x', 24) ?><span><?= e(tx('Cancel')) ?></span></a>

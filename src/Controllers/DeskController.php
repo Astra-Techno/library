@@ -9,7 +9,6 @@ use Library\HttpError;
 use Library\Request;
 use Library\Response;
 use Library\RuleError;
-use Library\View;
 
 /**
  * The desk: the staff screens that work like a cash machine.
@@ -27,12 +26,6 @@ final class DeskController extends Controller
     private const PICK = 4;
 
     /* ------------------------------------------------------------ Home, language, help */
-
-    public function home(Request $r): Response
-    {
-        $this->lib->tidyHolds();
-        return $this->screen('desk/home', ['title' => tx('Welcome to the library'), 'isHome' => true]);
-    }
 
     public function setLang(Request $r): Response
     {
@@ -470,7 +463,7 @@ final class DeskController extends Controller
     /** Render a desk screen in the member of staff's language. */
     private function screen(string $view, array $vars, int $status = 200): Response
     {
-        return new Response(View::render($view, $vars + ['lang' => Desk::lang()], 'desk/layout'), $status);
+        return new Response(Desk::page($view, $vars), $status);
     }
 
     /** The error screen: what went wrong, in big words, and how to go on. */

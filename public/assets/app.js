@@ -435,7 +435,7 @@
   const scanner = $('#scanner');
   let stream = null; let scanLoop = null;
 
-  async function startScan(target) {
+  async function startScan(target, failText) {
     if (!scanner) return;
     try {
       const formats = await window.BarcodeDetector.getSupportedFormats();
@@ -465,7 +465,7 @@
       tick();
     } catch {
       stopScan(true);
-      toast('Could not open the camera. Type the barcode instead.', 'error');
+      toast(failText || 'Could not open the camera. Type the barcode instead.', 'error');
     }
   }
 
@@ -485,7 +485,7 @@
       e.preventDefault();
       const sel = btn.getAttribute('data-scan');
       const target = sel ? $(sel) : btn.closest('label, .input-btn')?.querySelector('input');
-      if (target) startScan(target);
+      if (target) startScan(target, btn.dataset.fail);
     }
     if (e.target.closest('[data-scan-close]')) stopScan(true);
   });
@@ -638,12 +638,78 @@
     }
   });
 
+
+  /* ------------------------------------------------------------ Desk steps: voice search, receipt, text size */
+
+  const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const TEXT_KEY = 'desk-text-size';
+  if (store.get(TEXT_KEY) === 'big') root.classList.add('d-text-big');
+
+  document.addEventListener('click', (e) => {
+    const voice = e.target.closest('[data-voice]');
+    if (voice) {
+      e.preventDefault();
+      const input = $(voice.dataset.voice);
+      if (!input || !Speech) return;
+      const label = $('span', voice);
+      const idle = voice.dataset.idle || (label ? label.textContent : '');
+      voice.dataset.idle = idle;
+      const fail = voice.dataset.fail || 'Voice search does not work on this phone. Please type.';
+      let rec;
+      try { rec = new Speech(); } catch { toast(fail, 'error'); return; }
+      const lang = voice.closest('[lang]')?.getAttribute('lang') || root.lang;
+      rec.lang = lang === 'ta' ? 'ta-IN' : 'en-IN';
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+      const done = () => { voice.classList.remove('is-listening'); if (label) label.textContent = idle; };
+      rec.onresult = (ev) => {
+        const said = ((ev.results[0] && ev.results[0][0] && ev.results[0][0].transcript) || '').trim();
+        done();
+        if (!said) return;
+        input.value = said;
+        if (input.form) (input.form.requestSubmit ? input.form.requestSubmit() : input.form.submit());
+      };
+      rec.onerror = () => { done(); toast(fail, 'error'); };
+      rec.onend = done;
+      voice.classList.add('is-listening');
+      if (label) label.textContent = voice.dataset.listening || idle;
+      try { rec.start(); } catch { done(); }
+      return;
+    }
+    if (e.target.closest('[data-print]')) { e.preventDefault(); window.print(); return; }
+    const size = e.target.closest('[data-text-size]');
+    if (size) {
+      e.preventDefault();
+      const big = size.dataset.textSize === 'big';
+      root.classList.toggle('d-text-big', big);
+      store.set(TEXT_KEY, big ? 'big' : 'normal');
+      markTextSize();
+    }
+  });
+
+  function markTextSize() {
+    const big = root.classList.contains('d-text-big');
+    $$('[data-text-size]').forEach((b) => {
+      const on = (b.dataset.textSize === 'big') === big;
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      b.classList.toggle('is-on', on);
+    });
+  }
+
+  function deskSetup() {
+    if (Speech) $$('[data-voice]').forEach((b) => { b.hidden = false; });
+    if (typeof window.print === 'function') $$('[data-print]').forEach((b) => { b.hidden = false; });
+    markTextSize();
+    if ($('#page .d-result.is-ok')) buzz([40, 60, 40]);
+  }
+
   /* ------------------------------------------------------------ Per-page setup */
 
   let liveTimer = null;
 
   function enhance() {
     if (canScan) $$('[data-scan]').forEach((b) => { b.hidden = false; });
+    deskSetup();
 
     // Toast from the server (after a redirect): fade out, keep Undo working for 10 seconds.
     const t = $('[data-toast]');

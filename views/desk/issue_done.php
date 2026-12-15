@@ -15,14 +15,14 @@ $due = (string) $loans[0]['due_on'];
   </ul>
 </section>
 
-<button type="button" class="d-btn d-btn-navy" data-print hidden><?= icon('printer', 34) ?><span><?= e(tx('Print receipt')) ?></span></button>
-<a class="d-btn d-btn-teal d-btn-xl" href="<?= e(url('/')) ?>"><?= icon('home', 34) ?><span><?= e(tx('Home')) ?></span></a>
+<button type="button" class="d-btn d-btn-navy" data-print hidden><?= icon('printer', 24) ?><span><?= e(tx('Print receipt')) ?></span></button>
+<a class="d-btn d-btn-teal d-btn-xl" href="<?= e(url('/')) ?>"><?= icon('home', 24) ?><span><?= e(tx('Home')) ?></span></a>
 
 <?php if ($canUndo): ?>
 <form method="post" action="<?= e(url('/desk/issue/undo')) ?>" data-busy>
   <?= csrf_field() ?>
   <input type="hidden" name="loans" value="<?= e(implode(',', array_map(static fn (array $l) => (int) $l['id'], $loans))) ?>">
-  <button type="submit" class="d-btn d-btn-outline"><?= icon('undo', 30) ?><span><?= e(tx('Wrong book? Undo')) ?></span></button>
+  <button type="submit" class="d-btn d-btn-outline"><?= icon('undo', 24) ?><span><?= e(tx('Wrong book? Undo')) ?></span></button>
 </form>
 <?php endif; ?>
 

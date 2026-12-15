@@ -32,6 +32,10 @@ final class Desk
         'Step %d of %d' => 'படி %d / %d',
         'Please wait…' => 'சற்று காத்திருக்கவும்…',
         'Signed in as %s' => '%s ஆக உள்நுழைந்துள்ளீர்கள்',
+        'Scan the card, then the books.' => 'அட்டையை, பிறகு புத்தகங்களை ஸ்கேன் செய்யவும்.',
+        'Scan the book and confirm.' => 'புத்தகத்தை ஸ்கேன் செய்து உறுதிசெய்யவும்.',
+        'Every book, its shelf and who has it.' => 'எல்லாப் புத்தகங்கள், அலமாரி, யாரிடம் உள்ளது.',
+        'Cards, borrowed books and new members.' => 'அட்டைகள், எடுத்த புத்தகங்கள், புதிய உறுப்பினர்கள்.',
 
         // Scanning
         'Scan member card' => 'உறுப்பினர் அட்டையை ஸ்கேன் செய்யவும்',
@@ -79,8 +83,8 @@ final class Desk
         'Thank you. Please return on time.' => 'நன்றி. உரிய நேரத்தில் திருப்பித் தரவும்.',
 
         // Why a member can't borrow
-        'This member\'s account is switched off. Switch it on in Office tools first.' => 'இந்த உறுப்பினர் கணக்கு நிறுத்தப்பட்டுள்ளது. முதலில் அலுவலகக் கருவிகளில் இயக்கவும்.',
-        'This member is blocked. Unblock them in Office tools first.' => 'இந்த உறுப்பினர் தடுக்கப்பட்டுள்ளார். முதலில் அலுவலகக் கருவிகளில் தடையை நீக்கவும்.',
+        'This member\'s account is switched off. Switch it on from their page first.' => 'இந்த உறுப்பினர் கணக்கு நிறுத்தப்பட்டுள்ளது. முதலில் அவரது பக்கத்தில் இயக்கவும்.',
+        'This member is blocked. Unblock them from their page first.' => 'இந்த உறுப்பினர் தடுக்கப்பட்டுள்ளார். முதலில் அவரது பக்கத்தில் தடையை நீக்கவும்.',
         'This member has %d late books. Ask them to return a book first.' => 'இந்த உறுப்பினரிடம் %d தாமதமான புத்தகங்கள் உள்ளன. முதலில் ஒரு புத்தகத்தைத் திருப்பித் தரச் சொல்லவும்.',
         'This member\'s card ran out on %s. Renew the card first.' => 'இந்த உறுப்பினரின் அட்டை %s அன்று காலாவதியானது. முதலில் அட்டையைப் புதுப்பிக்கவும்.',
         'This member already has %d books, the most allowed.' => 'இந்த உறுப்பினரிடம் ஏற்கனவே %d புத்தகங்கள் உள்ளன. இதுவே அதிகபட்சம்.',
@@ -152,13 +156,25 @@ final class Desk
         'Text size' => 'எழுத்து அளவு',
         'Normal' => 'சாதாரணம்',
         'Bigger' => 'பெரியது',
-        'Office tools' => 'அலுவலகக் கருவிகள்',
-        'Book list, settings and late books' => 'புத்தகப் பட்டியல், அமைப்புகள், தாமதப் புத்தகங்கள்',
+        'Everything else is in the tabs: Books, Members and Settings.' => 'மற்ற அனைத்தும் கீழே உள்ள தாவல்களில்: புத்தகங்கள், உறுப்பினர்கள், அமைப்புகள்.',
         'Sign out' => 'வெளியேறு',
     ];
 
     private const DAYS = ['ஞாயிறு', 'திங்கள்', 'செவ்வாய்', 'புதன்', 'வியாழன்', 'வெள்ளி', 'சனி'];
     private const MONTHS = ['ஜனவரி', 'பிப்ரவரி', 'மார்ச்', 'ஏப்ரல்', 'மே', 'ஜூன்', 'ஜூலை', 'ஆகஸ்ட்', 'செப்டம்பர்', 'அக்டோபர்', 'நவம்பர்', 'டிசம்பர்'];
+
+    /**
+     * One desk step as a whole page: the step, in its frame (Back, Step 1 of 3),
+     * inside the app's own layout so the menu and tabs stay on every screen.
+     *
+     * @param array<string, mixed> $vars
+     */
+    public static function page(string $view, array $vars): string
+    {
+        $vars += ['lang' => self::lang(), 'nav' => 'home'];
+        $inner = View::partial('desk/frame', $vars + ['content' => View::partial($view, $vars)]);
+        return View::partial('layout', ['content' => $inner] + $vars);
+    }
 
     public static function setLang(string $lang): void
     {
@@ -222,8 +238,8 @@ final class Desk
             return null;
         }
         return match ($p['key']) {
-            'inactive' => self::t('This member\'s account is switched off. Switch it on in Office tools first.'),
-            'blocked' => self::t('This member is blocked. Unblock them in Office tools first.'),
+            'inactive' => self::t('This member\'s account is switched off. Switch it on from their page first.'),
+            'blocked' => self::t('This member is blocked. Unblock them from their page first.'),
             'late' => self::t('This member has %d late books. Ask them to return a book first.', $p['n']),
             'expired' => self::t('This member\'s card ran out on %s. Renew the card first.', self::date($p['date'])),
             'full' => self::t('This member already has %d books, the most allowed.', $p['n']),

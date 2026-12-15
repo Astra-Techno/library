@@ -9,13 +9,13 @@
     <input id="q" type="search" name="q" value="<?= e($q) ?>" placeholder="<?= e(tx('Book title or author')) ?>" autocomplete="off" enterkeyhint="search"<?= $q === '' ? ' autofocus' : '' ?> required>
   </label>
   <div class="d-row">
-    <button type="button" class="d-btn d-btn-teal" data-voice="#q" data-listening="<?= e(tx('Listening… say the book name')) ?>" hidden><?= icon('mic', 32) ?><span><?= e(tx('Speak')) ?></span></button>
-    <button type="submit" class="d-btn d-btn-navy"><?= icon('search', 32) ?><span><?= e(tx('Search')) ?></span></button>
+    <button type="button" class="d-btn d-btn-teal" data-voice="#q" data-listening="<?= e(tx('Listening… say the book name')) ?>" data-fail="<?= e(tx('Voice search does not work on this phone. Please type.')) ?>" hidden><?= icon('mic', 24) ?><span><?= e(tx('Speak')) ?></span></button>
+    <button type="submit" class="d-btn d-btn-navy"><?= icon('search', 24) ?><span><?= e(tx('Search')) ?></span></button>
   </div>
 </form>
 
 <?php if ($error): ?>
-<p class="d-alert" role="alert"><?= icon('alert', 30) ?><span><?= e($error) ?></span></p>
+<p class="d-alert" role="alert"><?= icon('alert', 24) ?><span><?= e($error) ?></span></p>
 <?php endif; ?>
 
 <?php if ($books): ?>
@@ -34,5 +34,5 @@
   </li>
   <?php endforeach; ?>
 </ul>
-<?php if ($nextPage): ?><a class="d-btn d-btn-outline" href="<?= e($nextPage) ?>"><span><?= e(tx('Show more')) ?></span><?= icon('chevron-right', 30) ?></a><?php endif; ?>
+<?php if ($nextPage): ?><a class="d-btn d-btn-outline" href="<?= e($nextPage) ?>"><span><?= e(tx('Show more')) ?></span><?= icon('chevron-right', 24) ?></a><?php endif; ?>
 <?php endif; ?>

@@ -11,9 +11,9 @@
 </section>
 
 <?php if ($problem): ?>
-<p class="d-alert" data-borrow="no"><?= icon('alert', 30) ?><span><strong><?= e(tx('Cannot borrow')) ?>.</strong> <?= e($problem) ?></span></p>
+<p class="d-alert" data-borrow="no"><?= icon('alert', 24) ?><span><strong><?= e(tx('Cannot borrow')) ?>.</strong> <?= e($problem) ?></span></p>
 <?php else: ?>
-<p class="d-note is-ok" data-borrow="yes"><?= icon('check', 30) ?><span><?= e(tx('Can borrow')) ?> · <?= e(tx('Can take %d more', $lib->canStillTake($member))) ?></span></p>
+<p class="d-note is-ok" data-borrow="yes"><?= icon('check', 24) ?><span><?= e(tx('Can borrow')) ?> · <?= e(tx('Can take %d more', $lib->canStillTake($member))) ?></span></p>
 <?php endif; ?>
 
 <section class="d-card">
@@ -33,5 +33,5 @@
 </section>
 
 <?php if (!$problem): ?>
-<a class="d-btn d-btn-teal d-btn-xl" href="<?= e(url('/desk/issue/books', ['member' => $member['id']])) ?>"><?= icon('book-out', 34) ?><span><?= e(tx('Issue a book')) ?></span></a>
+<a class="d-btn d-btn-teal d-btn-xl" href="<?= e(url('/desk/issue/books', ['member' => $member['id']])) ?>"><?= icon('book-out', 24) ?><span><?= e(tx('Issue a book')) ?></span></a>
 <?php endif; ?>

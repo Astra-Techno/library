@@ -14,7 +14,7 @@ $shelf = trim((string) $book['shelf']);
 </section>
 
 <?php if ($state['key'] === 'issued'): ?>
-<a class="d-btn d-btn-navy d-btn-xl" href="<?= e(url('/desk/return/confirm', ['book' => $book['id']])) ?>"><?= icon('book-in', 34) ?><span><?= e(tx('Return this book')) ?></span></a>
+<a class="d-btn d-btn-navy d-btn-xl" href="<?= e(url('/desk/return/confirm', ['book' => $book['id']])) ?>"><?= icon('book-in', 24) ?><span><?= e(tx('Return this book')) ?></span></a>
 <?php else: ?>
-<a class="d-btn d-btn-teal d-btn-xl" href="<?= e(url('/desk/issue', ['books' => $book['id']])) ?>"><?= icon('book-out', 34) ?><span><?= e(tx('Issue this book')) ?></span></a>
+<a class="d-btn d-btn-teal d-btn-xl" href="<?= e(url('/desk/issue', ['books' => $book['id']])) ?>"><?= icon('book-out', 24) ?><span><?= e(tx('Issue this book')) ?></span></a>
 <?php endif; ?>
