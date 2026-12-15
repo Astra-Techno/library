@@ -16,7 +16,7 @@
 html.d-text-big { font-size: 115%; }
 
 /* ------------------------------------------------------------ Home: the four big jobs */
-.actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .action {
   position: relative; overflow: hidden;
   display: flex; flex-direction: column; gap: 4px; min-height: 132px; padding: 16px;
@@ -30,7 +30,7 @@ html.d-text-big { font-size: 115%; }
   display: flex; align-items: center; justify-content: center;
   background: var(--primary-soft); color: var(--primary);
 }
-.action-name { font: 700 18px/1.2 var(--font-display); margin-top: 12px; }
+.action-name { font: 700 18px/1.2 var(--font-display); margin-top: 12px; overflow-wrap: anywhere; }
 .action-other { font-size: 13px; color: var(--muted); }
 .action-note { display: none; }
 .action.is-primary { background: linear-gradient(140deg, var(--primary), var(--primary-dark)); color: var(--on-primary); border-color: transparent; box-shadow: 0 8px 20px rgba(var(--primary-rgb), .28); }
