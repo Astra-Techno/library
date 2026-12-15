@@ -1442,6 +1442,16 @@ $tests['every page follows the phone\'s dark mode and works offline'] = function
     $css = (string) file_get_contents(APP_ROOT . '/public/assets/app.css');
     T::ok(str_contains($css, '@media (prefers-color-scheme: dark)'), 'styles have a dark set');
     T::ok(!preg_match('/background: var\(--primary\); color: #fff/', $css), 'text on teal buttons follows the dark set');
+    // Phones: the page never slides sideways or zooms itself in.
+    T::ok(str_contains($page, 'name="viewport" content="width=device-width, initial-scale=1'), 'pages fit the phone\'s width');
+    T::ok(str_contains($css, 'html, body { max-width: 100%; overflow-x: clip; overscroll-behavior-x: none; }'), 'nothing can drag the page sideways on a phone');
+    T::ok(str_contains($css, 'html.in-app, html.is-installed { overscroll-behavior-y: none; }'), 'inside the phone app a pull does not bounce and leave a gap');
+    $allCss = $css . (string) file_get_contents(APP_ROOT . '/public/assets/desk.css');
+    T::ok(!str_contains($allCss, '100vw'), 'no box is sized to the screen width, which can be wider than the page');
+    preg_match_all('/([^{}]*(?:input|textarea|select)[^{}]*)\{([^{}]*)\}/', $allCss, $rules, PREG_SET_ORDER);
+    $tiny = array_filter($rules, static fn (array $r): bool => !str_contains($r[1], 'placeholder') && !str_contains($r[1], 'check')
+        && preg_match('/font-size:\s*(\d+)px/', $r[2], $m) && (int) $m[1] < 16);
+    T::ok($tiny === [], 'typing boxes use 16px text or more, so an iPhone does not zoom in on them' . ($tiny ? ': ' . trim(reset($tiny)[1]) : ''));
     $sw = (string) file_get_contents(APP_ROOT . '/public/sw.js');
     T::ok(str_contains($sw, "const PAGES = 'library-pages'") && str_contains($sw, '/^books$/') && str_contains($sw, '/^members$/'), 'the book and member lists are kept for offline use');
     T::ok(str_contains($sw, "/\/(login|logout)$/"), 'kept pages are dropped on sign in and sign out');

@@ -26,6 +26,8 @@
   const saas = () => (window.SaaS && typeof window.SaaS.updateUserIdentity === 'function' ? window.SaaS : null);
   const inApp = () => root.classList.contains('in-app') || !!saas();
   const appLike = () => inApp() || installed;
+  // Added to the home screen: like the phone app, the screen does not bounce when pulled (see app.css).
+  if (installed) root.classList.add('is-installed');
   const store = {
     get(k) { try { return localStorage.getItem(k); } catch { return null; } },
     set(k, v) { try { localStorage.setItem(k, v); } catch { /* private mode */ } },

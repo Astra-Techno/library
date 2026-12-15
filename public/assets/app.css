@@ -61,16 +61,27 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
+/* The page never moves sideways: nothing can push it wider than the phone, and a sideways
+   drag does not pull it off the screen. "clip" (not "hidden") keeps the sticky top bar working. */
+html, body { max-width: 100%; overflow-x: clip; overscroll-behavior-x: none; }
+@supports not (overflow: clip) { html, body { overflow-x: hidden; } }
+/* Inside the phone app, or added to the home screen, the screen does not bounce and show an
+   empty gap when pulled: the app's own pull-to-refresh takes over. In a browser, a pull down
+   still reloads the page the browser's own way. The setting has to sit on <html> to count. */
+html.in-app, html.is-installed { overscroll-behavior-y: none; }
+html.in-app body, html.is-installed body { overscroll-behavior-y: none; }
 body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
   font: 16px/1.45 var(--font);
   min-height: 100vh;
-  overscroll-behavior-y: none;
+  /* A long web link, email or name wraps instead of widening the page. */
+  overflow-wrap: break-word;
 }
 a { color: var(--primary); }
 img, svg { display: block; }
+img, video, canvas { max-width: 100%; }
 .icon { flex: 0 0 auto; }
 h1, h2, h3 { margin: 0; line-height: 1.2; }
 p { margin: 0; }
@@ -324,7 +335,7 @@ a.row:active { background: #F7F7F5; }
 .btn-light { background: #fff; color: var(--text); }
 .btn-ghost { background: var(--surface); color: var(--text); border-color: var(--line-strong); }
 .btn-danger-ghost { background: transparent; color: var(--red); border-color: #F3C7C1; }
-.btn-block { width: 100%; }
+.btn-block { width: 100%; max-width: 100%; white-space: normal; text-align: center; }
 .btn-lg { min-height: 56px; font-size: 18px; }
 .link { font-weight: 600; text-decoration: none; padding: 10px 4px; }
 
@@ -340,7 +351,7 @@ a.row:active { background: #F7F7F5; }
 }
 .field textarea { min-height: 80px; resize: vertical; }
 .field input:focus, .field textarea:focus, .rule input:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(var(--primary-rgb), .2); }
-.field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.field-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
 @media (max-width: 360px) { .field-row { grid-template-columns: 1fr; } }
 .hint { font-size: 14px; color: var(--muted); }
 .prefixed { display: flex; align-items: stretch; }
@@ -524,8 +535,9 @@ img.cover { display: block; object-fit: cover; background: var(--field); padding
 }
 .notice-ic { width: 40px; height: 40px; flex: 0 0 40px; border-radius: 12px; background: #fff; color: var(--blue); display: flex; align-items: center; justify-content: center; }
 .notice .row-sub { color: #3B4A5E; }
-.copy-row { display: flex; gap: 8px; margin: 12px 0; }
-.copy-input { flex: 1 1 auto; min-width: 0; min-height: 48px; padding: 10px 12px; border-radius: 12px; border: 2px solid var(--line-strong); background: #F6F6F3; font-size: 15px; }
+.copy-row { display: flex; gap: 8px; margin: 12px 0; min-width: 0; }
+.copy-row .btn { flex: 0 0 auto; }
+.copy-input { flex: 1 1 auto; min-width: 0; min-height: 48px; padding: 10px 12px; border-radius: 12px; border: 2px solid var(--line-strong); background: #F6F6F3; font-size: 16px; }
 
 /* Public sign-up page */
 .auth-alt { color: var(--muted); }
@@ -557,7 +569,7 @@ img.avatar { object-fit: cover; background: var(--field); padding: 0; }
 .loan-action.hint { margin: 0; }
 
 /* Who is signing in: member or staff */
-.seg-links { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 4px; background: var(--field); border-radius: 16px; }
+.seg-links { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; padding: 4px; background: var(--field); border-radius: 16px; }
 .seg-links a {
   display: flex; align-items: center; justify-content: center; min-height: 48px; border-radius: 12px;
   color: #3C4655; font-weight: 700; text-decoration: none;
