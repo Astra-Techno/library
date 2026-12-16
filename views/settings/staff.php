@@ -2,7 +2,7 @@
 /** @var array $person @var string|null $error */
 $editing = !empty($person['id']);
 ?>
-<?= partial('partials/head', ['h1' => $editing ? 'Edit staff' : 'Add a librarian', 'backLink' => [url('/settings'), 'Settings']]) ?>
+<?= partial('partials/head', ['h1' => $editing ? 'Edit staff' : 'Add a librarian', 'backLink' => [url('/settings/staff'), tx('Staff')]]) ?>
 
 <form class="form card" method="post" action="<?= e($editing ? url('/settings/staff/' . $person['id']) : url('/settings/staff')) ?>" novalidate>
   <?= csrf_field() ?>

@@ -32,7 +32,6 @@ final class MemberController extends Controller
             'total' => $total,
             'page' => $page,
             'pages' => max(1, (int) ceil($total / self::PER_PAGE)),
-            'fab' => true,
         ]);
     }
 

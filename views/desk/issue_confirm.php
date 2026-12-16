@@ -20,7 +20,7 @@
   <p class="d-big-date" data-due><?= e(\Library\Desk::date($dueOn)) ?></p>
 </section>
 
-<form method="post" action="<?= e(url('/desk/issue')) ?>" data-busy>
+<form class="d-go" method="post" action="<?= e(url('/desk/issue')) ?>" data-busy>
   <?= csrf_field() ?>
   <input type="hidden" name="member" value="<?= (int) $member['id'] ?>">
   <input type="hidden" name="books" value="<?= e(implode(',', array_map(static fn (array $b) => (int) $b['id'], $books))) ?>">

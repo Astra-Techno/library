@@ -5,11 +5,11 @@
    icons are cached, with the app's own fonts and the library's colour and logo;
    any other page shows a friendly offline page.
    It also shows the library's reminders (web push) and opens the app when one is tapped. */
-const VERSION = 'library-v10';
+const VERSION = 'library-v11';
 const PAGES = 'library-pages';
 const MAX_PAGES = 60;
 const SCOPE = self.registration.scope; // ends with '/'
-const SHELL = ['offline.html', 'assets/app.css', 'assets/app.js', 'assets/desk.css', 'assets/fonts/inter-latin.woff2', 'assets/fonts/space-grotesk-latin.woff2',
+const SHELL = ['offline.html', 'assets/app.css', 'assets/app.js', 'assets/desk.css', 'assets/fonts/space-grotesk-latin.woff2', 'assets/fonts/noto-sans-tamil.woff2',
   'icons/icon.svg', 'icons/icon-192.png', 'manifest.webmanifest']
   .map((p) => new URL(p, SCOPE).toString());
 

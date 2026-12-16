@@ -469,6 +469,14 @@ final class DeskController extends Controller
     /** Render a desk screen in the member of staff's language. */
     private function screen(string $view, array $vars, int $status = 200): Response
     {
+        // Light up the tab the job belongs to: Lend for issuing, Books for finding, Members for members.
+        $path = $this->app->path();
+        $vars += ['nav' => match (true) {
+            str_contains($path, '/desk/issue') => 'lend',
+            str_contains($path, '/desk/find') => 'books',
+            str_contains($path, '/desk/members') => 'members',
+            default => 'home',
+        }];
         return new Response(Desk::page($view, $vars), $status);
     }
 
