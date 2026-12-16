@@ -5,67 +5,69 @@ $problem = $lib->cannotBorrow($m);
 $inactive = ($m['status'] ?? 'active') === 'inactive';
 ?>
 <div class="head">
-  <a class="back" href="<?= e(url('/members')) ?>" data-back><?= icon('chevron-left', 22) ?><span>Members</span></a>
+  <a class="back" href="<?= e(url('/members')) ?>" data-back><?= icon('chevron-left', 22) ?><span><?= e(tx('Members')) ?></span></a>
   <a class="head-link" href="<?= e(url('/members/' . $m['id'] . '/edit')) ?>">Edit</a>
 </div>
 
-<div class="profile">
+<div class="hero2 profile">
   <?= partial('partials/avatar', ['m' => $m, 'size' => 'lg']) ?>
   <h1><?= e($m['name']) ?></h1>
-  <p><span class="badge is-<?= e($status['key']) ?>"><?= e($status['label']) ?></span> <span class="muted"><?= (int) ($m['joined_online'] ?? 0) === 1 ? 'Joined online' : 'Member since' ?> <?= e((int) ($m['joined_online'] ?? 0) === 1 ? nice_date((string) $m['created_at']) : date('F Y', strtotime((string) $m['created_at']))) ?></span></p>
+  <p class="hero-sub">Card <?= e($m['card_no']) ?></p>
+  <p><span class="st is-<?= e($status['key']) ?>"><?= e($status['label']) ?></span> <span class="muted"><?= (int) ($m['joined_online'] ?? 0) === 1 ? 'Joined online' : 'Member since' ?> <?= e((int) ($m['joined_online'] ?? 0) === 1 ? nice_date((string) $m['created_at']) : date('F Y', strtotime((string) $m['created_at']))) ?></span></p>
 </div>
+
+<div class="acts">
+  <a class="act" href="tel:<?= e($m['phone']) ?>" aria-label="Call <?= e($m['name']) ?>"><?= icon('phone', 24) ?><span>Call</span></a>
+  <a class="act is-wa" href="<?= e(whatsapp_url((string) $m['phone'])) ?>" target="_blank" rel="noopener" aria-label="Open a WhatsApp chat with <?= e($m['name']) ?>"><?= icon('message', 24) ?><span>WhatsApp</span></a>
+  <?php if (!$problem): ?>
+  <a class="act" href="<?= e(url('/desk/issue/books', ['member' => $m['id']])) ?>" aria-label="Lend <?= e($m['name']) ?> a book"><?= icon('book-out', 24) ?><span><?= e(tx('Lend')) ?></span></a>
+  <?php endif; ?>
+  <a class="act" href="<?= e(url('/members/' . $m['id'] . '/edit')) ?>" aria-label="Edit <?= e($m['name']) ?>"><?= icon('edit', 24) ?><span>Edit</span></a>
+</div>
+
+<?php if ($problem): ?><p class="alert"><?= e($problem) ?></p><?php endif; ?>
+<?php if (!empty($m['renew_requested_at']) && !$inactive): ?><p class="alert alert-info"><?= e(explode(' ', (string) $m['name'])[0]) ?> asked in the app to renew their card on <?= e(nice_date(substr((string) $m['renew_requested_at'], 0, 10))) ?>.</p><?php endif; ?>
 
 <div class="grid-2">
 <div>
-  <dl class="facts card">
-    <div><dt>Card</dt><dd><?= e($m['card_no']) ?></dd></div>
-    <div><dt>Phone</dt><dd><a href="tel:<?= e($m['phone']) ?>"><?= e($m['phone']) ?></a><a class="wa-inline" href="<?= e(whatsapp_url((string) $m['phone'])) ?>" target="_blank" rel="noopener" aria-label="Open a WhatsApp chat with <?= e($m['name']) ?>">WhatsApp</a></dd></div>
-    <div><dt>App reminders</dt><dd><?= $pushPhones > 0 ? 'On, ' . e(plural($pushPhones, 'phone')) : 'Off' ?></dd></div>
-    <div><dt>Valid till</dt><dd class="<?= (string) $m['valid_till'] < today() ? 'is-late' : '' ?>"><?= e(nice_date((string) $m['valid_till'])) ?></dd></div>
-    <?php if (!empty($m['note'])): ?><div><dt>Note</dt><dd><?= e($m['note']) ?></dd></div><?php endif; ?>
-  </dl>
-
   <div class="stats stats-3">
     <div><strong><?= (int) $m['open_loans'] ?></strong><span>Has now</span></div>
     <div><strong><?= $lib->canStillTake($m) ?></strong><span>Can still take</span></div>
     <div><strong><?= (int) $m['total_loans'] ?></strong><span>Read so far</span></div>
   </div>
 
-  <?php if ($problem): ?><p class="alert"><?= e($problem) ?></p><?php endif; ?>
-  <?php if (!empty($m['renew_requested_at']) && !$inactive): ?><p class="alert alert-info"><?= e(explode(' ', (string) $m['name'])[0]) ?> asked in the app to renew their card on <?= e(nice_date(substr((string) $m['renew_requested_at'], 0, 10))) ?>.</p><?php endif; ?>
+  <dl class="group">
+    <div><dt>Card</dt><dd><?= e($m['card_no']) ?></dd></div>
+    <div><dt>Phone</dt><dd><a href="tel:<?= e($m['phone']) ?>"><?= e($m['phone']) ?></a></dd></div>
+    <div><dt>App reminders</dt><dd><?= $pushPhones > 0 ? 'On, ' . e(plural($pushPhones, 'phone')) : 'Off' ?></dd></div>
+    <div><dt>Valid till</dt><dd class="<?= (string) $m['valid_till'] < today() ? 'is-late' : '' ?>"><?= e(nice_date((string) $m['valid_till'])) ?></dd></div>
+    <?php if (!empty($m['note'])): ?><div><dt>Note</dt><dd><?= e($m['note']) ?></dd></div><?php endif; ?>
+  </dl>
 
-  <div class="actions-stack">
-    <?php if (!$problem): ?>
-    <a class="btn btn-primary btn-block" href="<?= e(url('/lend', ['member' => $m['id'], 'back' => $here])) ?>"><?= icon('arrow-right', 20) ?>Lend a book</a>
-    <?php endif; ?>
+  <ul class="list list-nav">
     <?php if ($inactive): ?>
-    <form method="post" action="<?= e(url('/members/' . $m['id'] . '/activate')) ?>">
-      <?= csrf_field() ?>
-      <button class="btn btn-primary btn-block" type="submit"><?= icon('power', 20) ?>Reactivate this account</button>
-    </form>
+    <li>
+      <form method="post" action="<?= e(url('/members/' . $m['id'] . '/activate')) ?>">
+        <?= csrf_field() ?>
+        <button class="row" type="submit"><span class="mi mi-new"><?= icon('power', 19) ?></span><span class="mi-label">Reactivate this account</span></button>
+      </form>
+    </li>
     <?php endif; ?>
-    <form method="post" action="<?= e(url('/members/' . $m['id'] . '/renew')) ?>">
-      <?= csrf_field() ?>
-      <button class="btn btn-secondary btn-block" type="submit"><?= icon('calendar', 20) ?>Renew card for <?= e(($mo = max(1, $settings->int('card_valid_months'))) % 12 === 0 ? plural(intdiv($mo, 12), 'year') : plural($mo, 'month')) ?></button>
-    </form>
+    <li>
+      <form method="post" action="<?= e(url('/members/' . $m['id'] . '/renew')) ?>">
+        <?= csrf_field() ?>
+        <button class="row" type="submit"><span class="mi mi-renew"><?= icon('calendar', 19) ?></span><span class="mi-label">Renew card for <?= e(($mo = max(1, $settings->int('card_valid_months'))) % 12 === 0 ? plural(intdiv($mo, 12), 'year') : plural($mo, 'month')) ?></span></button>
+      </form>
+    </li>
     <?php if ((int) $m['blocked'] === 1): ?>
-    <form method="post" action="<?= e(url('/members/' . $m['id'] . '/unblock')) ?>">
-      <?= csrf_field() ?>
-      <button class="btn btn-secondary btn-block" type="submit"><?= icon('check', 20) ?>Unblock this member</button>
-    </form>
-    <?php else: ?>
-    <form method="post" action="<?= e(url('/members/' . $m['id'] . '/block')) ?>" data-confirm="Block <?= e($m['name']) ?>? They won't be able to borrow books until you unblock them.">
-      <?= csrf_field() ?>
-      <button class="btn btn-danger-ghost btn-block" type="submit"><?= icon('shield', 20) ?>Block this member</button>
-    </form>
+    <li>
+      <form method="post" action="<?= e(url('/members/' . $m['id'] . '/unblock')) ?>">
+        <?= csrf_field() ?>
+        <button class="row" type="submit"><span class="mi mi-new"><?= icon('check', 19) ?></span><span class="mi-label">Unblock this member</span></button>
+      </form>
+    </li>
     <?php endif; ?>
-    <?php if (!$inactive): ?>
-    <form method="post" action="<?= e(url('/members/' . $m['id'] . '/deactivate')) ?>" data-confirm="Deactivate <?= e($m['name']) ?>'s account? They won't be able to borrow books. You can reactivate it any time.">
-      <?= csrf_field() ?>
-      <button class="btn btn-danger-ghost btn-block" type="submit"><?= icon('power', 20) ?>Deactivate account</button>
-    </form>
-    <?php endif; ?>
-  </div>
+  </ul>
 
   <section class="section">
     <h2 class="h3">Member sign-in</h2>
@@ -89,7 +91,7 @@ $inactive = ($m['status'] ?? 'active') === 'inactive';
     <?php if (!$current): ?>
       <p class="muted">No books right now.</p>
     <?php else: ?>
-    <ul class="list">
+    <ul class="list" data-swipe-hint>
       <?php foreach ($current as $l): $late = days_between((string) $l['due_on'], today()); $remind = $late > 0 || -$late <= max(1, $settings->int('reminder_days_before')); ?>
       <li class="tool-item">
       <div class="swipe can-swipe">
@@ -98,13 +100,13 @@ $inactive = ($m['status'] ?? 'active') === 'inactive';
           <span class="row-main">
             <span class="row-title"><?= e($l['title']) ?></span>
             <span class="row-sub">Due back <?= e(nice_date((string) $l['due_on'])) ?></span>
+            <span class="st is-<?= $late > 0 ? 'late' : 'lent' ?>" data-status><?= $late > 0 ? e(plural($late, 'day')) . ' late' : 'Has it' ?></span>
           </span>
-          <?php if ($late > 0): ?><span class="badge is-late" data-status><?= e(plural($late, 'day')) ?> late</span><?php endif; ?>
           <span class="chev"><?= icon('chevron-right', 16) ?></span>
         </a>
         <form class="swipe-action" method="post" action="<?= e(url('/loans/' . $l['id'] . '/return')) ?>" data-return>
           <?= csrf_field() ?><input type="hidden" name="back" value="<?= e($here) ?>">
-          <button type="submit" aria-label="Mark &quot;<?= e($l['title']) ?>&quot; as returned"><?= icon('check', 22) ?><span>Returned</span></button>
+          <button type="submit" aria-label="Take back &quot;<?= e($l['title']) ?>&quot;"><?= icon('book-in', 22) ?><span>Take back</span></button>
         </form>
       </div>
       <?php if ($remind): ?>
@@ -153,5 +155,30 @@ $inactive = ($m['status'] ?? 'active') === 'inactive';
     </ul>
   </section>
   <?php endif; ?>
+
+  <ul class="list list-danger">
+    <?php if ((int) $m['blocked'] !== 1): ?>
+    <li>
+      <form method="post" action="<?= e(url('/members/' . $m['id'] . '/block')) ?>" data-confirm="Block <?= e($m['name']) ?>? They won't be able to borrow books until you unblock them.">
+        <?= csrf_field() ?>
+        <button class="row" type="submit">Block this member</button>
+      </form>
+    </li>
+    <?php endif; ?>
+    <?php if (!$inactive): ?>
+    <li>
+      <form method="post" action="<?= e(url('/members/' . $m['id'] . '/deactivate')) ?>" data-confirm="Deactivate <?= e($m['name']) ?>'s account? They won't be able to borrow books. You can reactivate it any time.">
+        <?= csrf_field() ?>
+        <button class="row" type="submit">Deactivate account</button>
+      </form>
+    </li>
+    <?php endif; ?>
+  </ul>
 </div>
 </div>
+
+<?php if (!$problem): ?>
+<div class="bar">
+  <a class="btn btn-primary btn-block btn-lg" href="<?= e(url('/desk/issue/books', ['member' => $m['id']])) ?>"><?= icon('book-out', 22) ?><?= e(tx('Lend a book')) ?></a>
+</div>
+<?php endif; ?>

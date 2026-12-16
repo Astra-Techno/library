@@ -640,10 +640,10 @@ $tests['people join online and get a card straight away'] = function () {
 
     // Staff see them, and the admin can close the page.
     sign_in('9876543210', '2468');
-    T::ok(str_contains(T::req('GET', '/dashboard')->body, 'joined online this week'), 'home tells staff about new members');
+    T::ok(str_contains(T::req('GET', '/dashboard')->body, 'Joined online this week'), 'home tells staff about new members');
     $r = T::req('GET', '/members?filter=online');
     T::ok(str_contains($r->body, 'Lakshmi Narayanan'), 'Joined online list');
-    $r = T::req('GET', '/settings');
+    $r = T::req('GET', '/settings/signup');
     T::ok(str_contains($r->body, 'id="join-link"') && str_contains($r->body, '/join'), 'settings shows the link to share');
     T::req('POST', '/settings/signup', ['allow_signup' => '0']);
     T::$session = [];
@@ -965,7 +965,8 @@ $tests['members ask for a card renewal'] = function () {
     T::ok(str_contains(T::json('/me/card/renew')['message'] ?? '', 'already'), 'once is enough');
 
     sign_in('9876543210', '2468');
-    T::ok(str_contains(T::req('GET', '/dashboard')->body, '1 member asked to renew'), 'staff home shows the request');
+    $home = T::req('GET', '/dashboard')->body;
+    T::ok(str_contains($home, 'Asked to renew') && str_contains($home, 'href="/members?filter=renew"'), 'staff home shows the request');
     T::ok(str_contains(T::req('GET', '/members?filter=renew')->body, 'Meena Kumari'), 'Asked to renew list');
     T::ok(str_contains(T::req('GET', "/members/$m")->body, 'asked in the app to renew'), 'member page says so');
     T::req('POST', "/members/$m/renew");
@@ -1014,7 +1015,8 @@ $tests['holds: wait in line, kept at the desk, then lent'] = function () {
     $j = T::json("/loans/$loan/return");
     T::ok(str_contains($j['message'] ?? '', 'Keep it at the desk for Meena Kumari'), 'desk told who it is for');
     T::eq('held', \Library\Library::bookStatus($lib->book($b))['key'], 'shows as kept');
-    T::ok(str_contains(T::req('GET', '/dashboard')->body, '1 book to keep at the desk'), 'staff home counts it');
+    $home = T::req('GET', '/dashboard')->body;
+    T::ok(str_contains($home, 'Keep at the desk') && str_contains($home, 'href="/books?filter=held"'), 'staff home counts it');
     T::ok(str_contains(T::req('GET', '/books?filter=held')->body, 'Ponniyin Selvan'), 'Kept for holds list');
     $j = T::json('/lend', ['member_id' => $bob, 'book_id' => $b, 'due' => '14']);
     T::eq(422, $j['status'], 'someone else cannot borrow it');
@@ -1393,7 +1395,7 @@ $tests['the desk sends free reminders from its own WhatsApp'] = function () {
     $page = T::req('GET', "/members/$m")->body;
     T::eq(2, substr_count($page, 'Remind on WhatsApp'), 'member page: the late book and the one due tomorrow, not the far one');
     T::ok(str_contains($page, 'Due%20Soon%20%26%20Co'), 'title is safely encoded in the link');
-    T::ok(str_contains($page, 'class="wa-inline" href="https://wa.me/919840011111"'), 'open a chat from the phone number');
+    T::ok(str_contains($page, 'class="act is-wa" href="https://wa.me/919840011111"'), 'open a chat from the phone number');
     T::ok(str_contains($page, 'App reminders</dt><dd>Off'), 'reminders off for this member');
 
     T::ok(str_contains(T::req('GET', "/books/$b")->body, 'Remind Meena on WhatsApp'), 'late book details have it too');
@@ -1620,7 +1622,7 @@ $tests['staff home shows the books due back today'] = function () {
     $b = $lib->saveBook(['title' => 'Kurinji Malar']);
     $b2 = $lib->saveBook(['title' => 'Not today']);
     $page = T::req('GET', '/dashboard')->body;
-    T::ok(str_contains($page, 'Due today') && str_contains($page, 'No books are due back today.'), 'an empty day says so');
+    T::ok(str_contains($page, 'Due back today') && str_contains($page, 'No books are due back today.'), 'an empty day says so');
     $lib->lend($m, $b, today(), null);
     $lib->lend($m, $b2, date('Y-m-d', strtotime('+5 days')), null);
     T::eq(1, $lib->stats()['due_today'], 'one book due today');
@@ -1667,19 +1669,20 @@ $tests['fonts come with the app, with Tamil ready'] = function () {
     setup_library();
     $page = T::req('GET', '/dashboard')->body;
     T::ok(!str_contains($page, 'fonts.googleapis.com') && !str_contains($page, 'fonts.gstatic.com'), 'no Google Fonts call');
-    T::ok(str_contains($page, 'href="/assets/fonts/inter-latin.woff2" as="font"'), 'the main font is preloaded');
+    T::ok(!str_contains($page, 'as="font"'), 'nothing to preload: English uses the phone\'s own font');
     $css = (string) file_get_contents(APP_ROOT . '/public/assets/app.css');
-    foreach (['inter-latin', 'inter-latin-ext', 'space-grotesk-latin', 'noto-sans-tamil'] as $f) {
+    T::ok(!str_contains($css, 'url(fonts/inter-latin.woff2)'), 'Inter is no longer downloaded');
+    foreach (['space-grotesk-latin', 'noto-sans-tamil'] as $f) {
         $file = APP_ROOT . "/public/assets/fonts/$f.woff2";
         T::ok(is_file($file) && str_starts_with((string) file_get_contents($file, false, null, 0, 4), 'wOF2'), "$f.woff2 is in the app");
         T::ok(str_contains($css, "url(fonts/$f.woff2)"), "$f is used by the styles");
     }
     T::ok(str_contains($css, 'unicode-range: U+0964-0965, U+0B82-0BFA'), 'the Tamil font loads only for Tamil letters');
-    T::ok(str_contains($css, '--font: Inter, "Noto Sans Tamil"'), 'Tamil text uses Noto Sans Tamil');
+    T::ok(str_contains($css, '--font: -apple-system, BlinkMacSystemFont, system-ui') && str_contains($css, '"Noto Sans Tamil"'), 'the phone\'s own font, and Tamil text uses Noto Sans Tamil');
     $index = (string) file_get_contents(APP_ROOT . '/public/index.php');
     T::ok(!str_contains($index, 'googleapis') && !str_contains($index, 'gstatic') && str_contains($index, "font-src 'self'"), 'the security policy allows only the app\'s own fonts');
     $sw = (string) file_get_contents(APP_ROOT . '/public/sw.js');
-    T::ok(str_contains($sw, "'assets/fonts/inter-latin.woff2'"), 'the fonts are kept for offline use');
+    T::ok(str_contains($sw, "'assets/fonts/noto-sans-tamil.woff2'") && !str_contains($sw, 'inter-latin'), 'the fonts are kept for offline use');
     foreach (['Inter', 'SpaceGrotesk', 'NotoSansTamil'] as $f) {
         T::ok(str_contains((string) @file_get_contents(APP_ROOT . "/public/assets/fonts/OFL-$f.txt"), 'SIL Open Font License'), "$f licence is included");
     }
@@ -1702,7 +1705,7 @@ $tests['the library picks its own colour'] = function () {
     $page = T::req('GET', '/dashboard')->body;
     T::ok(!str_contains($page, 'brand.css'), 'the standard look needs no extra stylesheet');
     T::ok(str_contains($page, '<meta name="theme-color" content="#0F6E64" media="(prefers-color-scheme: light)">'), 'standard status bar colour');
-    T::ok(str_contains(T::req('GET', '/settings')->body, 'data-set-color="#9D174D"'), 'the admin sees ready-made colours');
+    T::ok(str_contains(T::req('GET', '/settings/look')->body, 'data-set-color="#9D174D"'), 'the admin sees ready-made colours');
 
     T::req('POST', '/settings/look', ['brand_color' => '#9d174d']);
     T::eq('#9D174D', T::boot()->settings()->get('brand_color'), 'colour saved');
@@ -1720,7 +1723,7 @@ $tests['the library picks its own colour'] = function () {
 
     T::req('POST', '/settings/staff', ['name' => 'Lakshmi', 'phone' => '9000000001', 'role' => 'librarian', 'pin' => '1357']);
     sign_in('9000000001', '1357');
-    T::ok(!str_contains(T::req('GET', '/settings')->body, 'data-look'), 'librarians don\'t see the look settings');
+    T::ok(!str_contains(T::req('GET', '/settings')->body, 'data-look') && T::req('GET', '/settings/look')->status === 403, 'librarians don\'t see the look settings');
     T::eq(403, T::req('POST', '/settings/look', ['brand_color' => '#000000'])->status, 'librarians can\'t change the look');
     T::eq('#9D174D', T::boot()->settings()->get('brand_color'), 'look unchanged');
 
@@ -1750,7 +1753,7 @@ $tests['the library uploads its logo and it becomes the app icon'] = function ()
     T::ok(str_contains($page, '<img class="logo" src="/brand/logo?v=' . $v . '"'), 'the header shows the logo');
     T::ok(str_contains($page, 'rel="apple-touch-icon" href="/brand/icon-512.png?v=' . $v . '"'), 'iPhone home screen icon is the logo');
     T::ok(str_contains($page, 'rel="manifest" href="/manifest.webmanifest?v=' . $v . '"'), 'the manifest address changes with the look');
-    T::ok(str_contains(T::req('GET', '/settings')->body, 'Remove the logo'), 'the logo can be removed again');
+    T::ok(str_contains(T::req('GET', '/settings/look')->body, 'Remove the logo'), 'the logo can be removed again');
 
     $man = json_decode(T::req('GET', '/manifest.webmanifest')->body, true);
     T::eq('brand/icon-192.png?v=' . $v, $man['icons'][0]['src'] ?? null, 'the app icon is the library\'s');
@@ -1795,7 +1798,7 @@ $tests['the look loads before setup and works offline'] = function () {
     T::eq(200, T::req('GET', '/manifest.webmanifest')->status, 'the manifest loads before setup');
     T::eq(303, T::req('GET', '/books')->status, 'other pages still go to setup');
     $sw = (string) file_get_contents(APP_ROOT . '/public/sw.js');
-    T::ok(str_contains($sw, "const VERSION = 'library-v10'"), 'phones pick up the new cache');
+    T::ok(str_contains($sw, "const VERSION = 'library-v11'"), 'phones pick up the new cache');
     T::ok(str_contains($sw, '/\/brand(\.css$|\/)/'), 'the library\'s look is kept for offline use');
     $js = (string) file_get_contents(APP_ROOT . '/public/assets/app.js');
     T::ok(str_contains($js, 'function syncLook(doc)'), 'a saved look shows without a reload');
@@ -1826,23 +1829,24 @@ function card_of(int $memberId): string
     return (string) T::boot()->lib()->member($memberId)['card_no'];
 }
 
-$tests['the home screen has the four big jobs on top of everything else'] = function () {
+$tests['the home screen has the two big jobs on top of everything else'] = function () {
     desk_library();
     $r = T::req('GET', '/');
     T::eq(200, $r->status, 'staff home opens');
-    T::ok(str_contains($r->body, 'assets/desk.css') && str_contains($r->body, 'class="actions"'), 'the four jobs sit at the top');
-    foreach (['/desk/issue', '/desk/return', '/books', '/members', '/desk/help', '/books/new'] as $href) {
+    T::ok(str_contains($r->body, 'assets/desk.css') && str_contains($r->body, 'class="big2"'), 'the two jobs sit at the top');
+    foreach (['/desk/issue', '/desk/return', '/books', '/members', '/settings', '/late'] as $href) {
         T::ok(str_contains($r->body, 'href="' . $href . '"'), "home links to $href");
     }
-    T::eq(4, substr_count($r->body, '<a class="action'), 'four big buttons, no more');
+    T::eq(2, substr_count($r->body, '<a class="big-btn'), 'two big buttons, no more');
     T::ok(str_contains($r->body, 'புத்தகம் வழங்கு'), 'each button also says it in Tamil, small');
-    T::ok(str_contains($r->body, 'name="lang" value="ta"') && str_contains($r->body, 'name="lang" value="en"'), 'language switch');
-    T::ok(str_contains($r->body, 'class="tabbar"') && str_contains($r->body, 'Late returns'), 'the tabs, stats and late returns are all still there');
+    T::ok(str_contains($r->body, 'name="lang" value="ta"'), 'language switch');
+    T::ok(str_contains($r->body, 'class="tabbar"') && str_contains($r->body, 'Late returns') && str_contains($r->body, 'Due back today'), 'the tabs, the Today list and late returns are all there');
+    T::ok(str_contains($r->body, 'class="tab-main"') && str_contains($r->body, 'href="/desk/issue" class="tab-main'), 'Lend is the raised tab in the middle');
     T::ok(!str_contains($r->body, 'class="fab'), 'no floating button over the big ones');
     T::eq(200, T::req('GET', '/dashboard')->status, '/dashboard still works');
-    T::ok(str_contains(T::req('GET', '/dashboard')->body, 'class="actions"'), '/dashboard is the same home screen');
+    T::ok(str_contains(T::req('GET', '/dashboard')->body, 'class="big2"'), '/dashboard is the same home screen');
     $help = T::req('GET', '/desk/help')->body;
-    T::ok(!str_contains($help, 'Office tools') && str_contains($help, 'Books, Members and Settings'), 'Help points to the tabs, nothing is hidden away');
+    T::ok(!str_contains($help, 'Office tools') && str_contains($help, 'Books, Members and More'), 'Help points to the tabs, nothing is hidden away');
 };
 
 $tests['the desk speaks Tamil for the person who picks it'] = function () {
@@ -1850,7 +1854,7 @@ $tests['the desk speaks Tamil for the person who picks it'] = function () {
     T::req('POST', '/desk/lang', ['lang' => 'ta', 'back' => '/']);
     $home = T::req('GET', '/')->body;
     T::ok(str_contains($home, 'lang="ta"') && str_contains($home, 'புத்தகம் வழங்கு'), 'home buttons in Tamil');
-    T::ok(str_contains($home, 'Issue book'), 'with the English word small under each button');
+    T::ok(str_contains($home, 'Lend a book') && str_contains($home, 'name="lang" value="en"'), 'with the English words small under each button, and a way back to English');
     $issue = T::req('GET', '/desk/issue')->body;
     T::ok(str_contains($issue, 'பின்செல்') && str_contains($issue, '<div class="desk-flow lang-ta" lang="ta"'), 'Back button and steps in Tamil');
     T::eq('ta', T::boot()->settings()->get('desk_lang_1'), 'kept for this member of staff');
@@ -2043,6 +2047,40 @@ $tests['desk members: search, add and a simple profile'] = function () {
     $added = T::req('GET', '/desk/members/' . $newId . '/added')->body;
     T::ok(str_contains($added, 'Member added') && str_contains($added, 'data-card') && str_contains($added, card_of($newId)), 'the new card number, big');
     T::ok(str_contains($added, '/desk/issue/books?member=' . $newId), 'and Issue a book next');
+};
+
+$tests['native look: More menu, phone-style pages and moving screens'] = function () {
+    $ids = desk_library();
+    $more = T::req('GET', '/settings')->body;
+    foreach (['/settings/look', '/settings/rules', '/settings/staff', '/settings/signup', '/settings/signin', '/settings/pin', '/how-it-works', '/desk/help'] as $href) {
+        T::ok(str_contains($more, 'href="' . $href . '"'), "More links to $href");
+    }
+    T::ok(!str_contains($more, 'Save rules') && str_contains($more, 'Sign out'), 'More is a short menu, not a stack of forms');
+    foreach (['look' => 'Save look', 'rules' => 'Save rules', 'staff' => 'Add a librarian', 'signup' => 'join-link', 'signin' => 'member-link', 'pin' => 'Change PIN'] as $key => $want) {
+        $r = T::req('GET', '/settings/' . $key);
+        T::eq(200, $r->status, "/settings/$key opens");
+        T::ok(str_contains($r->body, $want) && str_contains($r->body, 'href="/settings" data-back'), "/settings/$key has its form and a way back to More");
+    }
+    T::eq(404, T::req('GET', '/settings/nope')->status, 'an unknown settings page is not found');
+    $saved = T::req('POST', '/settings/rules', ['books_per_member' => '4', 'loan_days' => '14', 'reminder_days_before' => '2', 'block_after_late' => '3', 'card_valid_months' => '12', 'library_name' => 'Kept']);
+    T::eq('/settings/rules', $saved->headers['Location'] ?? '', 'saving rules comes back to the rules page');
+
+    $book = T::req('GET', '/books/' . $ids['b1'])->body;
+    T::ok(str_contains($book, 'class="hero2"') && str_contains($book, 'class="acts"') && str_contains($book, 'class="bar"'), 'a book page looks like a phone contact card, with the main job at the bottom');
+    $member = T::req('GET', '/members/' . $ids['asha'])->body;
+    T::ok(str_contains($member, 'class="hero2 profile"') && str_contains($member, 'list-danger'), 'a member page has its quick actions on top and Block at the bottom in red');
+
+    $issue = T::req('GET', '/desk/issue')->body;
+    T::ok(str_contains($issue, '<progress class="d-prog" value="1" max="3"'), 'desk steps show a progress bar');
+    $search = T::req('GET', '/search')->body;
+    T::ok(str_contains($search, 'class="cancel"') && str_contains($search, 'data-recent'), 'search has Cancel and recent searches');
+
+    $layout = T::req('GET', '/books')->body;
+    T::ok(str_contains($layout, 'data-navbar') && str_contains($layout, 'data-swipe-hint'), 'small title bar and the one-time swipe hint are ready');
+    $css = (string) file_get_contents(APP_ROOT . '/public/assets/app.css');
+    T::ok(str_contains($css, '.page-ghost') && str_contains($css, '@keyframes inFromRight') && str_contains($css, 'prefers-reduced-motion'), 'screens slide like a phone app, and stay still for Reduce Motion');
+    $js = (string) file_get_contents(APP_ROOT . '/public/assets/app.js');
+    T::ok(str_contains($js, 'function ghostOf') && str_contains($js, "'up'") && str_contains($js, "'down'"), 'forms rise from the bottom and drop away');
 };
 
 $tests['every desk screen renders, with big buttons and no tiny controls'] = function () {

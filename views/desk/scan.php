@@ -49,7 +49,7 @@ $bookHits = $bookHits ?? [];
     <input id="q" type="search" name="q" value="<?= e($error ? $q : '') ?>" placeholder="<?= e($placeholder) ?>" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" autofocus required<?= !empty($suggest) ? suggest_attrs($suggest, [$suggest === 'members' ? 'member' : 'book' => $pickUrl(['id' => '{id}'])], ['desk' => true] + ($suggestOpts ?? [])) : '' ?>>
   </label>
   <div class="d-row">
-    <button type="button" class="d-btn d-btn-teal" data-scan="#q" data-fail="<?= e(tx('Could not open the camera. Please type the number.')) ?>" hidden><?= icon('scan', 24) ?><span><?= e(tx('Scan with camera')) ?></span></button>
+    <button type="button" class="d-btn d-btn-outline" data-scan="#q" data-fail="<?= e(tx('Could not open the camera. Please type the number.')) ?>" hidden><?= icon('scan', 24) ?><span><?= e(tx('Scan with camera')) ?></span></button>
     <button type="submit" class="d-btn <?= $picked ? 'd-btn-outline' : 'd-btn-navy' ?>"><?= icon($picked ? 'plus' : 'arrow-right', 32) ?><span><?= e($picked ? tx('Add book') : tx('Next')) ?></span></button>
   </div>
 </form>
@@ -70,5 +70,5 @@ $bookHits = $bookHits ?? [];
 <?php endif; ?>
 
 <?php if (!empty($next)): ?>
-<a class="d-btn d-btn-teal d-btn-xl" href="<?= e($next) ?>"><span><?= e(tx('Next')) ?></span><?= icon('arrow-right', 24) ?></a>
+<a class="d-btn d-btn-teal d-btn-xl d-go" href="<?= e($next) ?>"><span><?= e(tx('Next')) ?></span><?= icon('arrow-right', 24) ?></a>
 <?php endif; ?>

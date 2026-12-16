@@ -103,8 +103,9 @@ html.d-text-big { font-size: 115%; }
 .d-btn > span { display: block; }
 .d-btn small { display: block; font-size: .8125rem; font-weight: 500; opacity: .8; margin-top: .125rem; }
 .d-btn .icon { width: 1.375rem; height: 1.375rem; }
-.d-btn-teal { background: var(--primary); color: var(--on-primary); box-shadow: 0 6px 16px rgba(var(--primary-rgb), .25); }
+.d-btn-teal { background: var(--fill, var(--primary)); color: var(--on-fill, var(--on-primary)); box-shadow: 0 6px 16px rgba(var(--primary-rgb), .25); }
 .d-btn-teal:hover { background: var(--primary-dark); }
+html.dark .d-btn-teal:hover { background: var(--fill); filter: brightness(1.1); }
 .d-btn-navy { background: var(--navy); color: #fff; box-shadow: 0 6px 16px rgba(19, 41, 75, .2); }
 .d-btn-light { background: var(--surface); color: var(--text); }
 .d-btn-outline { background: var(--surface); color: var(--text); border-color: var(--line-strong); }
@@ -271,3 +272,22 @@ html.d-text-big { font-size: 115%; }
 @media (max-width: 22rem) {
   .d-row { flex-direction: column; }
 }
+
+/* ------------------------------------------------------------ Native look: progress and a Next button that stays in reach */
+.d-prog {
+  -webkit-appearance: none; appearance: none; display: block;
+  width: 100%; height: 4px; margin: -6px 0 2px; border: 0; border-radius: 99px;
+  background: var(--line); overflow: hidden; color: var(--fill, var(--primary));
+}
+.d-prog::-webkit-progress-bar { background: var(--line); border-radius: 99px; }
+.d-prog::-webkit-progress-value { background: var(--fill, var(--primary)); border-radius: 99px; transition: width .35s ease; }
+.d-prog::-moz-progress-bar { background: var(--fill, var(--primary)); border-radius: 99px; }
+
+/* The main button of a step sits just above the tab bar, so it is always under the thumb. */
+.d-go {
+  position: sticky; z-index: 20;
+  bottom: calc(var(--tabbar-h) + var(--safe-b) + 12px);
+}
+form.d-go .d-btn-xl, a.d-go { box-shadow: 0 10px 24px rgba(0, 0, 0, .18), 0 2px 6px rgba(0, 0, 0, .08); }
+html.in-app .d-go { bottom: calc(var(--tabbar-h) + var(--safe-b) + 12px); }
+@media (min-width: 768px) { .d-go { position: static; } }

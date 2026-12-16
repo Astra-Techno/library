@@ -5,12 +5,12 @@
  * @var array $late
  */
 ?>
-<?= partial('partials/head', ['h1' => 'Late returns', 'eyebrow' => plural(count($late), 'book') . ' past the due date', 'backLink' => [url('/'), 'Home']]) ?>
+<?= partial('partials/head', ['h1' => tx('Late returns'), 'eyebrow' => plural(count($late), 'book') . ' past the due date', 'backLink' => [url('/'), 'Home']]) ?>
 
 <?php if (!$late): ?>
 <div class="empty"><?= icon('check', 28) ?><p>No late books. Every book is on time.</p></div>
 <?php else: ?>
-<ul class="list">
+<ul class="list" data-swipe-hint>
   <?php foreach ($late as $l): $days = days_between((string) $l['due_on'], today()); ?>
   <li class="tool-item">
   <div class="swipe can-swipe">
@@ -19,13 +19,13 @@
       <span class="row-main">
         <span class="row-title"><?= e($l['title']) ?></span>
         <span class="row-sub"><?= e($l['member_name']) ?> · was due <?= e(nice_date((string) $l['due_on'], false)) ?></span>
+        <span class="st is-late" data-status><?= e(plural($days, 'day')) ?> late</span>
       </span>
-      <span class="late-days" data-status><?= e(plural($days, 'day')) ?></span>
       <span class="chev"><?= icon('chevron-right', 16) ?></span>
     </a>
     <form class="swipe-action" method="post" action="<?= e(url('/loans/' . $l['id'] . '/return')) ?>" data-return>
       <?= csrf_field() ?>
-      <button type="submit" aria-label="Mark &quot;<?= e($l['title']) ?>&quot; as returned"><?= icon('check', 22) ?><span>Returned</span></button>
+      <button type="submit" aria-label="Take back &quot;<?= e($l['title']) ?>&quot;"><?= icon('book-in', 22) ?><span>Take back</span></button>
     </form>
   </div>
   <div class="row-tools">

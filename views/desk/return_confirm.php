@@ -18,7 +18,7 @@
   <p class="d-pill is-<?= e($late['key']) ?>" data-lateness="<?= e($late['key']) ?>"><?= icon($late['key'] === 'late' ? 'alert' : 'check', 28) ?><span><?= e($late['label']) ?></span></p>
 </section>
 
-<form method="post" action="<?= e(url('/desk/return')) ?>" data-busy>
+<form class="d-go" method="post" action="<?= e(url('/desk/return')) ?>" data-busy>
   <?= csrf_field() ?>
   <input type="hidden" name="loan" value="<?= (int) $book['loan_id'] ?>">
   <button type="submit" class="d-btn d-btn-teal d-btn-xl"><?= icon('check', 24) ?><span><?= e(tx('Confirm return')) ?></span></button>

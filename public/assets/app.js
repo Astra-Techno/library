@@ -58,12 +58,64 @@
     saveStack();
   }
 
-  // Slide in from the right going forward, from the left going back; tabs just fade.
-  function animatePage(dir) {
+  /*
+   * Screens move like a phone app. Before the new screen goes in, a copy of the old one,
+   * frozen where it was scrolled to, is kept in a layer on top, then:
+   *   fwd   the new screen slides in from the right, the old one drifts left and darkens
+   *   back  the old screen slides off to the right and shows the new one under it
+   *   up    a form (add a book, new member, edit) rises from the bottom like a sheet
+   *   down  leaving a form, it drops away
+   *   fade  tabs cross-fade
+   * Phones with Reduce Motion on get no movement, and wide screens get a short fade.
+   */
+  const isFormPage = (u) => { try { return /\/(new|edit)$/.test(new URL(u, location.href).pathname); } catch { return false; } };
+  let edgeSwipeAt = 0;
+  // The address of the screen on show. On Back the address bar already shows the next one.
+  let shownUrl = location.href;
+  // iPhone's own swipe from the left edge already moves the screen: don't move it twice.
+  document.addEventListener('touchstart', (e) => { if (e.touches[0] && e.touches[0].clientX < 24) edgeSwipeAt = Date.now(); }, { passive: true });
+
+  const MOVES = ['is-moving', 'is-under', 'go-fwd', 'go-back', 'go-up', 'go-down', 'go-fade'];
+
+  function ghostOf(page) {
+    if (!page || reducedMotion() || window.innerWidth >= 768) return null;
+    const box = page.getBoundingClientRect();
+    const layer = document.createElement('div');
+    layer.className = 'page-ghost';
+    layer.setAttribute('aria-hidden', 'true');
+    const copy = page.cloneNode(true);
+    copy.removeAttribute('id');
+    copy.classList.remove('is-loading', 'is-skeleton', ...MOVES);
+    $$('[id]', copy).forEach((el) => el.removeAttribute('id'));
+    $$('.skeleton', copy).forEach((el) => el.replaceWith());
+    copy.setAttribute('inert', '');
+    Object.assign(copy.style, { top: box.top + 'px', left: box.left + 'px', width: box.width + 'px', right: 'auto', margin: '0' });
+    layer.append(copy);
+    return layer;
+  }
+
+  function animatePage(dir, ghost) {
     const page = $('#page');
-    if (!page || !dir || reducedMotion()) return;
-    page.classList.add('enter-' + dir);
-    page.addEventListener('animationend', () => page.classList.remove('enter-' + dir), { once: true });
+    if (!page || !dir || reducedMotion()) { if (ghost) ghost.replaceWith(); return; }
+    page.classList.remove(...MOVES);
+    if (dir === 'fade' || !ghost) {
+      page.classList.add('go-fade');
+      page.addEventListener('animationend', () => page.classList.remove('go-fade'), { once: true });
+      return;
+    }
+    ghost.classList.add('go-' + dir);
+    page.classList.add('is-moving', 'go-' + dir);
+    if (dir === 'back' || dir === 'down') page.classList.add('is-under');
+    document.body.append(ghost);
+    let ended = false;
+    const end = () => {
+      if (ended) return;
+      ended = true;
+      ghost.replaceWith();
+      page.classList.remove(...MOVES);
+    };
+    (dir === 'back' || dir === 'down' ? ghost.firstElementChild : page).addEventListener('animationend', end, { once: true });
+    setTimeout(end, 700);
   }
 
   // Grey placeholder rows while a slow page loads, in place of a blank or frozen screen.
@@ -109,6 +161,11 @@
         if (doc.body.dataset[k] !== undefined) document.body.dataset[k] = doc.body.dataset[k];
         else delete document.body.dataset[k];
       });
+      if (dir === 'fwd' && isFormPage(finalUrl) && !isFormPage(shownUrl)) dir = 'up';
+      else if (dir && dir !== 'fade' && isFormPage(shownUrl) && !isFormPage(finalUrl)) dir = 'down';
+      const ghost = dir ? ghostOf(page) : null;
+      // The browser would jump to an autofocus box while the screen is still sliding in.
+      $$('[autofocus]', newShell).forEach((el) => { el.removeAttribute('autofocus'); el.setAttribute('data-autofocus', ''); });
       $('#shell').replaceWith(newShell);
       syncLook(doc);
       if (push) pushEntry({ swap: true }, finalUrl);
@@ -117,7 +174,8 @@
         stack[here] = location.href; saveStack();
       }
       if (!location.hash) window.scrollTo(0, 0);
-      animatePage(dir);
+      shownUrl = location.href;
+      animatePage(dir, ghost);
       enhance();
     } catch (err) {
       if (err.name !== 'AbortError') location.href = url;
@@ -171,7 +229,8 @@
     if (quietPop) { const done = quietPop; quietPop = null; done(); return; }
     if (scanner && !scanner.hidden) { stopScan(); return; }
     if (sheet.open) { closeSheet(false); return; }
-    if (e.state && e.state.swap) visit(location.href, { push: false, dir: back ? 'back' : 'fwd' });
+    const native = Date.now() - edgeSwipeAt < 1200;
+    if (e.state && e.state.swap) visit(location.href, { push: false, dir: native ? null : (back ? 'back' : 'fwd') });
   });
 
   document.addEventListener('click', async (e) => {
@@ -195,6 +254,7 @@
       return;
     }
     const tab = a.closest('.tabbar, .topnav, .brand');
+    if (a.closest('.tabbar')) buzz(8);
     visit(a.href, { dir: tab ? 'fade' : (a.hasAttribute('data-back') ? 'back' : 'fwd') });
   });
 
@@ -216,7 +276,7 @@
     if (method === 'GET') {
       const url = new URL(form.action, location.href);
       url.search = new URLSearchParams(data).toString();
-      visit(url.toString());
+      visit(url.toString(), { dir: url.pathname === location.pathname ? null : 'fwd' });
       return;
     }
     $$('button[type="submit"], button:not([type])', form).forEach((b) => { b.disabled = true; });
@@ -241,7 +301,7 @@
     }
     const path = new URL(form.action, location.href).pathname;
     const feel = /\/lend$/.test(path) ? 'lend' : /\/return$/.test(path) ? 'return' : null;
-    await visit(form.action, { method: 'POST', body: data, push: !inSheet && !form.hasAttribute('data-undo') && !isActionUrl(form.action) });
+    await visit(form.action, { method: 'POST', body: data, push: !inSheet && !form.hasAttribute('data-undo') && !isActionUrl(form.action), dir: isFormPage(location.href) ? 'down' : (form.closest('.desk-flow') ? 'fwd' : null) });
     // Lent or returned: a short buzz, only when the page says it worked.
     if (feel && $('[data-toast].is-ok')) buzz(feel === 'lend' ? [12, 60, 12] : 18);
   });
@@ -278,7 +338,7 @@
       toast(json.message || 'Returned.');
       if (li) {
         const badge = $('[data-status]', li);
-        if (badge) { badge.className = 'badge is-returned'; badge.textContent = 'Returned'; }
+        if (badge) { badge.className = 'st is-returned'; badge.textContent = 'Back on the shelf'; }
         li.classList.remove('is-open');
         const list = li.closest('[data-list]') || li.closest('.list');
         const keep = new URLSearchParams(location.search).get('filter') === null && location.pathname.endsWith('/books');
@@ -904,9 +964,87 @@
 
   let liveTimer = null;
 
+  /* ------------------------------------------------------------ Native touches */
+
+  // A small title bar fades in once the big title scrolls away, like iPhone's Settings.
+  let navWatch = null;
+  function setupNavbar() {
+    if (navWatch) { navWatch.disconnect(); navWatch = null; }
+    const bar = $('[data-navbar]');
+    const h1 = $('#page .head h1, #page .hero2 h1, #page .d-h1');
+    if (!bar || !h1 || !('IntersectionObserver' in window)) return;
+    $('.navbar-title', bar).textContent = h1.textContent.trim();
+    $$('.back', bar).forEach((b) => b.replaceWith());
+    const back = $('#page .back');
+    if (back) {
+      const copy = back.cloneNode(true);
+      copy.setAttribute('tabindex', '-1');
+      bar.prepend(copy);
+    }
+    navWatch = new IntersectionObserver(([entry]) => {
+      const show = !entry.isIntersecting && entry.boundingClientRect.top < 0;
+      bar.classList.toggle('is-shown', show);
+      bar.setAttribute('aria-hidden', show ? 'false' : 'true');
+    }, { threshold: 0 });
+    navWatch.observe(h1);
+  }
+
+  // Lists that can be swiped peek once to show the hidden Take back button.
+  function swipeHint() {
+    if (store.get('library-swipe-hint') || reducedMotion()) return;
+    const li = $('[data-swipe-hint] .swipe.can-swipe');
+    if (!li) return;
+    store.set('library-swipe-hint', '1');
+    li.classList.add('is-hint');
+    li.addEventListener('animationend', () => li.classList.remove('is-hint'), { once: true });
+  }
+
+  // Search remembers the last few things looked for on this phone.
+  const RECENT_KEY = 'library-recent';
+  const recentList = () => { try { return JSON.parse(store.get(RECENT_KEY) || '[]').filter((x) => typeof x === 'string'); } catch { return []; } };
+  function setupRecent() {
+    const form = $('form[data-recent-form]');
+    if (!form) return;
+    const input = $('input[name="q"]', form);
+    const q = (input?.value || '').trim();
+    if (q) store.set(RECENT_KEY, JSON.stringify([q, ...recentList().filter((x) => x.toLowerCase() !== q.toLowerCase())].slice(0, 6)));
+    const box = $('[data-recent]');
+    if (!box) return;
+    const items = recentList();
+    const ul = $('[data-recent-list]', box);
+    ul.textContent = '';
+    items.forEach((text) => {
+      const li = document.createElement('li');
+      const a = document.createElement('a');
+      a.className = 'row';
+      const url = new URL(form.action, location.href);
+      url.searchParams.set('q', text);
+      a.href = url.pathname + url.search;
+      const ic = document.createElement('span');
+      ic.className = 'mi mi-grey';
+      ic.innerHTML = '<svg class="icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8v4l3 2"/><circle cx="12" cy="12" r="9"/></svg>';
+      const label = document.createElement('span');
+      label.className = 'mi-label';
+      label.textContent = text;
+      a.append(ic, label);
+      li.append(a);
+      ul.append(li);
+    });
+    box.hidden = items.length === 0;
+    const clear = $('[data-recent-clear]', box);
+    if (clear) clear.onclick = () => { store.del(RECENT_KEY); box.hidden = true; };
+  }
+
+  function nativeTouches() {
+    setupNavbar();
+    swipeHint();
+    setupRecent();
+  }
+
   function enhance() {
     if (canScan) $$('[data-scan]').forEach((b) => { b.hidden = false; });
     deskSetup();
+    nativeTouches();
 
     // Toast from the server (after a redirect): fade out, keep Undo working for 10 seconds.
     const t = $('[data-toast]');
@@ -973,9 +1111,9 @@
     offlineBar();
     checkWho();
 
-    // Autofocus does not fire after a swap.
-    const af = $('#page [autofocus]');
-    if (af && !('ontouchstart' in window)) af.focus();
+    // Autofocus does not fire after a swap. On phones only the desk's scan box takes it, once the screen is still.
+    const af = $('#page [autofocus], #page [data-autofocus]');
+    if (af && (!('ontouchstart' in window) || af.closest('.desk-flow'))) setTimeout(() => af.focus({ preventScroll: true }), 420);
   }
 
   /* ------------------------------------------------------------ Reminders (web push) */

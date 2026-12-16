@@ -11,17 +11,21 @@ $look = $brand->version();
 $themeColor = \Library\Brand::palette($brand->color())['light']['--primary'];
 // Who the page is for, so a phone that changes hands drops the lists it kept for offline use.
 $who = $meMember ? 'm' . (int) $meMember['id'] : ($me ? 's' . (int) $me['id'] : '');
+// Staff: Home, Books, Lend (the big round button in the middle), Members, More.
+// The labels follow the language picked on Home (English or Tamil).
 $tabs = $forMember ? [
     'me' => ['/me', 'My books', 'book'],
     'me-books' => ['/me/books', 'Find', 'search'],
     'me-card' => ['/me/card', 'Card', 'card'],
     'me-profile' => ['/me/profile', 'Me', 'user'],
 ] : [
-    'home' => ['/', 'Home', 'home'],
-    'books' => ['/books', 'Books', 'book'],
-    'members' => ['/members', 'Members', 'user'],
-    'settings' => ['/settings', 'Settings', 'settings'],
+    'home' => ['/', tx('Home'), 'home'],
+    'books' => ['/books', tx('Books'), 'book'],
+    'lend' => ['/desk/issue', tx('Lend'), 'book-out'],
+    'members' => ['/members', tx('Members'), 'users'],
+    'settings' => ['/settings', tx('More'), 'more'],
 ];
+$tabLang = !$forMember && \Library\Desk::lang() === 'ta' ? 'ta' : null;
 $topnav = $forMember ? [
     'me' => ['/me', 'My books'],
     'me-books' => ['/me/books', 'Find a book'],
@@ -31,8 +35,9 @@ $topnav = $forMember ? [
     'home' => ['/', 'Home'],
     'books' => ['/books', 'Books'],
     'members' => ['/members', 'Members'],
-    'lend' => ['/lend', 'Lend & return'],
-    'settings' => ['/settings', 'Settings'],
+    'lend' => ['/desk/issue', 'Lend a book'],
+    'return' => ['/desk/return', 'Take back'],
+    'settings' => ['/settings', 'More'],
 ];
 ?><!doctype html>
 <html lang="en"<?= $inApp ? ' class="in-app"' : '' ?>>
@@ -57,7 +62,6 @@ $topnav = $forMember ? [
 <link rel="icon" href="<?= e(url('/icons/icon.svg')) ?>" type="image/svg+xml">
 <link rel="apple-touch-icon" href="<?= e(url('/icons/apple-touch-icon.png')) ?>">
 <?php endif; ?>
-<link rel="preload" href="<?= e(url('/assets/fonts/inter-latin.woff2')) ?>" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="<?= e(asset('/assets/app.css')) ?>">
 <link rel="stylesheet" href="<?= e(asset('/assets/desk.css')) ?>">
 <?php if ($brand->isCustom()): ?>
@@ -83,18 +87,18 @@ $topnav = $forMember ? [
 </header>
 <?php endif; ?>
 
+<?php if (!$bare): ?>
+<div class="navbar" data-navbar aria-hidden="true"><span class="navbar-title"></span></div>
+<?php endif; ?>
+
 <main id="page" class="<?= $bare ? 'page-bare' : 'page' ?>">
 <?= $content ?>
 </main>
 
-<?php if (!$bare && !empty($fab)): ?>
-<a class="fab" href="<?= e(url('/lend')) ?>"><?= icon('plus', 22) ?>Lend</a>
-<?php endif; ?>
-
 <?php if (!$bare): ?>
-<nav class="tabbar" aria-label="Main">
-  <?php foreach ($tabs as $key => [$href, $label, $ic]): ?>
-  <a href="<?= e(url($href)) ?>" class="<?= $nav === $key ? 'is-on' : '' ?>"<?= $nav === $key ? ' aria-current="page"' : '' ?>><?= icon($ic, 26) ?><span><?= e($label) ?></span></a>
+<nav class="tabbar" aria-label="Main"<?= $tabLang ? ' lang="ta"' : '' ?>>
+  <?php foreach ($tabs as $key => [$href, $label, $ic]): $main = $key === 'lend'; ?>
+  <a href="<?= e(url($href)) ?>" class="<?= trim(($main ? 'tab-main ' : '') . ($nav === $key ? 'is-on' : '')) ?>"<?= $nav === $key ? ' aria-current="page"' : '' ?>><?= $main ? '<span class="tab-ic">' . icon($ic, 26) . '</span>' : icon($ic, 26) ?><span><?= e($label) ?></span></a>
   <?php endforeach; ?>
 </nav>
 <?php endif; ?>

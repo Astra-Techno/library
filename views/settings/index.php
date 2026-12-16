@@ -1,12 +1,81 @@
 <?php
-/** @var array $staff */
+/**
+ * More: a short menu like a phone's Settings app. Each row opens its own
+ * page ($section), so no screen has a long stack of forms.
+ *
+ * @var string|null $section
+ * @var array $staff
+ */
 $isAdmin = $me && $me['role'] === 'admin';
+$titles = \Library\Controllers\SettingsController::SECTIONS;
 ?>
-<?= partial('partials/head', ['h1' => 'Settings']) ?>
+<?php if ($section === null): ?>
+<?= partial('partials/head', ['h1' => tx('More')]) ?>
 
-<div class="grid-2">
-<div>
-  <?php if ($isAdmin): ?>
+<a class="more-who" href="<?= e(url('/settings/pin')) ?>">
+  <span class="avatar tone-<?= e(avatar_tone((string) $me['name'])) ?>" aria-hidden="true"><?= e(initials((string) $me['name'])) ?></span>
+  <span class="row-main">
+    <span class="row-title"><?= e($me['name']) ?></span>
+    <span class="row-sub"><?= e(ucfirst((string) $me['role'])) ?> at <?= e($settings->get('library_name')) ?></span>
+  </span>
+  <span class="chev"><?= icon('chevron-right', 16) ?></span>
+</a>
+
+<?php
+$rows = [];
+if ($isAdmin) {
+    $rows[] = ['look', 'palette', 'mi-teal'];
+}
+$rows[] = ['rules', 'list', 'mi-blue'];
+if ($isAdmin) {
+    $rows[] = ['staff', 'users', 'mi-renew'];
+}
+$rows[] = ['signup', 'link', 'mi-new'];
+$rows[] = ['signin', 'key', 'mi-grey'];
+$rows[] = ['pin', 'shield', 'mi-grey'];
+?>
+<ul class="list list-nav">
+  <?php foreach ($rows as [$key, $ic, $tone]): ?>
+  <li>
+    <a class="row" href="<?= e(url('/settings/' . $key)) ?>">
+      <span class="mi <?= e($tone) ?>"><?= icon($ic, 19) ?></span>
+      <span class="mi-label"><?= e(tx($titles[$key])) ?></span>
+      <span class="chev"><?= icon('chevron-right', 16) ?></span>
+    </a>
+  </li>
+  <?php endforeach; ?>
+</ul>
+
+<ul class="list list-nav">
+  <li>
+    <form method="post" action="<?= e(url('/desk/lang')) ?>">
+      <?= csrf_field() ?>
+      <input type="hidden" name="back" value="<?= e(url('/settings')) ?>">
+      <button class="row" type="submit" name="lang" value="<?= \Library\Desk::lang() === 'ta' ? 'en' : 'ta' ?>"><span class="mi mi-teal"><?= icon('globe', 19) ?></span><span class="mi-label"><?= e(tx('Language')) ?></span><span class="count"><?= \Library\Desk::lang() === 'ta' ? 'தமிழ்' : 'English' ?></span></button>
+    </form>
+  </li>
+  <li>
+    <a class="row" href="<?= e(url('/how-it-works')) ?>"><span class="mi mi-blue"><?= icon('book', 19) ?></span><span class="mi-label"><?= e(tx('How the library app works')) ?></span><span class="chev"><?= icon('chevron-right', 16) ?></span></a>
+  </li>
+  <li>
+    <a class="row" href="<?= e(url('/desk/help')) ?>"><span class="mi mi-grey"><?= icon('help', 19) ?></span><span class="mi-label"><?= e(tx('Help')) ?></span><span class="chev"><?= icon('chevron-right', 16) ?></span></a>
+  </li>
+</ul>
+
+<ul class="list list-danger">
+  <li>
+    <form method="post" action="<?= e(url('/logout')) ?>">
+      <?= csrf_field() ?>
+      <button class="row" type="submit">Sign out<?= $me ? ' (' . e($me['name']) . ')' : '' ?></button>
+    </form>
+  </li>
+</ul>
+
+<?php else: ?>
+<?= partial('partials/head', ['h1' => tx($titles[$section]), 'backLink' => [url('/settings'), tx('More')]]) ?>
+
+<div class="settings-page">
+<?php if ($section === 'staff'): ?>
   <section class="section">
     <h2 class="h3">Who can do what</h2>
     <div class="card roles">
@@ -16,7 +85,6 @@ $isAdmin = $me && $me['role'] === 'admin';
   </section>
 
   <section class="section">
-    <div class="section-head"><h2 class="h3">Staff</h2></div>
     <ul class="list">
       <?php foreach ($staff as $s): ?>
       <li>
@@ -33,10 +101,8 @@ $isAdmin = $me && $me['role'] === 'admin';
     </ul>
     <a class="btn btn-secondary btn-block" href="<?= e(url('/settings/staff/new')) ?>"><?= icon('plus', 18) ?>Add a librarian</a>
   </section>
-  <?php endif; ?>
-
+<?php elseif ($section === 'signup'): ?>
   <section class="section">
-    <h2 class="h3">Online sign-up</h2>
     <div class="card">
       <?php if ($settings->get('allow_signup') === '1'): ?>
       <p>People can join the library from this page and get their card number straight away. Share the link, for example on WhatsApp or on a poster at the desk.</p>
@@ -58,8 +124,8 @@ $isAdmin = $me && $me['role'] === 'admin';
     </div>
   </section>
 
+<?php elseif ($section === 'signin'): ?>
   <section class="section">
-    <h2 class="h3">Signing in</h2>
     <div class="card">
       <p>Each staff member signs in with their own phone number and a 4 to 6 digit PIN. Five wrong PINs lock that account for 10 minutes.</p>
       <p>Members sign in on their phone with their phone or card number and their own PIN. They see their books, their card with its barcode, and can hold books, add a week to a loan and ask for a renewal. People who join online choose a PIN then. For anyone else, set a PIN on their member page with them.</p>
@@ -70,8 +136,8 @@ $isAdmin = $me && $me['role'] === 'admin';
     </div>
   </section>
 
+<?php elseif ($section === 'pin'): ?>
   <section class="section">
-    <h2 class="h3">Change my PIN</h2>
     <form class="form card" method="post" action="<?= e(url('/settings/pin')) ?>">
       <?= csrf_field() ?>
       <div class="field"><label for="current_pin">Current PIN</label><input id="current_pin" name="current_pin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="6" required></div>
@@ -82,12 +148,9 @@ $isAdmin = $me && $me['role'] === 'admin';
       <button class="btn btn-secondary btn-block" type="submit">Change PIN</button>
     </form>
   </section>
-</div>
-
-<div>
-  <?php if ($isAdmin): $color = $brand->color(); ?>
+<?php elseif ($section === 'look'): ?>
+  <?php $color = $brand->color(); ?>
   <section class="section">
-    <h2 class="h3">Library look</h2>
     <form class="form card look" method="post" action="<?= e(url('/settings/look')) ?>" enctype="multipart/form-data" data-look>
       <?= csrf_field() ?>
       <div class="field">
@@ -115,8 +178,9 @@ $isAdmin = $me && $me['role'] === 'admin';
     </form>
   </section>
 
+<?php elseif ($section === 'rules'): ?>
+  <?php if ($isAdmin): ?>
   <section class="section">
-    <h2 class="h3">Library rules</h2>
     <form class="form card rules" method="post" action="<?= e(url('/settings/rules')) ?>">
       <?= csrf_field() ?>
       <div class="field"><label for="library_name">Library name</label><input id="library_name" name="library_name" value="<?= e($settings->get('library_name')) ?>" maxlength="80" required></div>
@@ -135,7 +199,6 @@ $isAdmin = $me && $me['role'] === 'admin';
   </section>
   <?php else: ?>
   <section class="section">
-    <h2 class="h3">Library rules</h2>
     <dl class="facts card">
       <div><dt>Books per member</dt><dd><?= e($settings->get('books_per_member')) ?></dd></div>
       <div><dt>Loan length</dt><dd><?= e(plural($settings->int('loan_days'), 'day')) ?></dd></div>
@@ -147,13 +210,6 @@ $isAdmin = $me && $me['role'] === 'admin';
     <p class="muted">Only an admin can change these.</p>
   </section>
   <?php endif; ?>
-
-  <section class="section">
-    <a class="btn btn-ghost btn-block" href="<?= e(url('/how-it-works')) ?>">How the library app works</a>
-    <form method="post" action="<?= e(url('/logout')) ?>">
-      <?= csrf_field() ?>
-      <button class="btn btn-ghost btn-block" type="submit"><?= icon('logout', 20) ?>Sign out<?= $me ? ' (' . e($me['name']) . ')' : '' ?></button>
-    </form>
-  </section>
+<?php endif; ?>
 </div>
-</div>
+<?php endif; ?>

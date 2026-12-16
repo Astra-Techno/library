@@ -26,7 +26,7 @@
   </form>
 </section>
 
-<p class="d-note"><?= icon('home', 20) ?><span><?= e(tx('Everything else is in the tabs: Books, Members and Settings.')) ?></span></p>
+<p class="d-note"><?= icon('home', 20) ?><span><?= e(tx('Everything else is in the tabs: Books, Members and More.')) ?></span></p>
 <form method="post" action="<?= e(url('/logout')) ?>">
   <?= csrf_field() ?>
   <button type="submit" class="d-btn d-btn-outline"><?= icon('logout', 24) ?><span><?= e(tx('Sign out')) ?></span></button>

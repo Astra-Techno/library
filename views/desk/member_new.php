@@ -15,5 +15,5 @@
     <span class="d-label"><?= e(tx('Phone number')) ?></span>
     <input type="tel" name="phone" value="<?= e($old['phone'] ?? '') ?>" inputmode="tel" autocomplete="off" required maxlength="20">
   </label>
-  <button type="submit" class="d-btn d-btn-teal d-btn-xl"><?= icon('check', 24) ?><span><?= e(tx('Save member')) ?></span></button>
+  <button type="submit" class="d-btn d-btn-teal d-btn-xl d-go"><?= icon('check', 24) ?><span><?= e(tx('Save member')) ?></span></button>
 </form>

@@ -1,9 +1,9 @@
 <?php
 /** @var array $members @var array $filters @var string $filter @var string $q @var int $page @var int $pages */
 echo partial('partials/head', [
-    'h1' => 'Members',
+    'h1' => tx('Members'),
     'actions' => '<a class="btn btn-primary only-wide" href="' . e(url('/members/new')) . '">' . icon('plus', 18) . 'Add a member</a>'
-        . '<a class="icon-btn only-phone" href="' . e(url('/members/new')) . '" aria-label="Add a member">' . icon('plus', 22) . '</a>',
+        . '<a class="round-btn only-phone" href="' . e(url('/members/new')) . '" aria-label="' . e(tx('Add a member')) . '">' . icon('plus', 22) . '</a>',
 ]);
 ?>
 <form class="searchbar" method="get" action="<?= e(url('/members')) ?>" role="search" data-live>
@@ -11,13 +11,13 @@ echo partial('partials/head', [
   <label class="search">
     <?= icon('search', 20) ?>
     <span class="sr">Find a member</span>
-    <input type="search" name="q" value="<?= e($q) ?>" placeholder="Name, phone or card number" autocomplete="off" enterkeyhint="search"<?= suggest_attrs('members', ['member' => url('/members/{id}')], ['filter' => $filter]) ?>>
+    <input type="search" name="q" value="<?= e($q) ?>" placeholder="<?= e(tx('Name, phone or card number')) ?>" autocomplete="off" enterkeyhint="search"<?= suggest_attrs('members', ['member' => url('/members/{id}')], ['filter' => $filter]) ?>>
   </label>
 </form>
 
-<nav class="chips" aria-label="Show">
+<nav class="chips" aria-label="<?= e(tx('Show')) ?>">
   <?php foreach ($filters as $key => $label): ?>
-  <a class="chip<?= $filter === $key ? ' is-on' : '' ?>" href="<?= e(url('/members', ['filter' => $key === 'all' ? null : $key, 'q' => $q])) ?>"<?= $filter === $key ? ' aria-current="true"' : '' ?>><?= e($label) ?></a>
+  <a class="chip<?= $filter === $key ? ' is-on' : '' ?>" href="<?= e(url('/members', ['filter' => $key === 'all' ? null : $key, 'q' => $q])) ?>"<?= $filter === $key ? ' aria-current="true"' : '' ?>><?= e(tx($label)) ?></a>
   <?php endforeach; ?>
 </nav>
 

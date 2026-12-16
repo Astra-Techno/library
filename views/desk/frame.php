@@ -21,6 +21,9 @@ $noNav = !empty($noNav);
     <span class="d-step"><?= e(tx('Step %d of %d', $step[0], $step[1])) ?></span>
     <?php endif; ?>
   </div>
+  <?php if (!empty($step)): ?>
+  <progress class="d-prog" value="<?= (int) $step[0] ?>" max="<?= (int) $step[1] ?>" aria-hidden="true"></progress>
+  <?php endif; ?>
   <?php endif; ?>
   <?= $content ?>
 </div>

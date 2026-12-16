@@ -195,6 +195,9 @@ final class Brand
             '--primary-soft' => self::mix($primary, '#FFFFFF', 0.88),
             '--primary-ink' => $dark,
             '--on-primary' => '#FFFFFF',
+            '--fill' => $primary,
+            '--on-fill' => '#FFFFFF',
+            '--link' => $primary,
         ];
         // Dark mode: a lighter tint of the same hue on the dark background.
         $dp = self::readableOn(self::fromHsl($h, min(0.62, max(0.35, $s)), 0.55), '#1A1F23', 6.0, false);
@@ -204,6 +207,10 @@ final class Brand
             '--primary-soft' => self::mix($dp, '#101416', 0.78),
             '--primary-ink' => self::mix($dp, '#FFFFFF', 0.45),
             '--on-primary' => self::fromHsl($h, min(0.6, $s), 0.08),
+            // Big filled buttons: a deep shade of the colour with white text, calm on a dark screen.
+            '--fill' => self::readableOn(self::fromHsl($h, min(0.55, max(0.3, $s)), 0.3), '#FFFFFF', 4.5, true),
+            '--on-fill' => '#FFFFFF',
+            '--link' => $dp,
         ];
         [$r, $g, $b] = self::rgb($primary);
         return [

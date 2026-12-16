@@ -215,6 +215,9 @@ final class App
         $r->post('/me/app-push/off', [$mine, 'appPushOff']);
 
         $r->get('/settings', [$set, 'index']);
+        foreach (array_keys(SettingsController::SECTIONS) as $section) {
+            $r->get('/settings/' . $section, fn (Request $q) => $set->section($q, $section));
+        }
         $r->post('/settings/rules', [$set, 'saveRules']);
         $r->post('/settings/pin', [$set, 'changePin']);
         $r->post('/settings/signup', [$set, 'saveSignup']);
@@ -237,8 +240,17 @@ final class App
         return $path === '/me' || str_starts_with($path, '/me/');
     }
 
+    /** The path being answered, so a screen can light up the right tab. */
+    private string $path = '/';
+
+    public function path(): string
+    {
+        return $this->path;
+    }
+
     public function handle(Request $request): Response
     {
+        $this->path = $request->path;
         $this->shell = AppShell::detect($request, (array) ($this->config['app_shell'] ?? []));
         $response = $this->route($request);
         $https = ($request->headers['x-forwarded-proto'] ?? '') === 'https' || (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
